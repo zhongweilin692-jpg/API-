@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>API 在线改库存工作台 v2.5</title>
+  <title>API 在线改库存工作台 v2.6</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -33,7 +33,7 @@
           <div class="min-w-0">
             <div class="flex items-center gap-2 min-w-0">
               <h1 class="text-sm sm:text-base font-bold text-slate-900 truncate">API 在线改库存工作台</h1>
-              <span class="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-700 text-[10px] font-bold font-mono shrink-0">v2.5</span>
+              <span class="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-700 text-[10px] font-bold font-mono shrink-0">v2.6</span>
             </div>
             <p class="text-[11px] text-slate-500 hidden sm:block truncate">先拉取店铺全部在线仓库 · 双条件自动筛选 · 批量修改库存</p>
           </div>
@@ -495,7 +495,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
 
   <script>
     (function () {
-      const APP_VERSION = 'v2.5';
+      const APP_VERSION = 'v2.6';
       const STORAGE_KEY = 'inventory_api_workbench_prod_v1';
 
       const DEFAULT_TEMPLATE = JSON.stringify({
@@ -1286,7 +1286,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
           </div>
         `).join('');
         $('execSummaryBox').innerHTML = `
-          <div class="flex justify-between"><span class="text-slate-500">执行模式</span><span class="font-semibold text-emerald-700">HTTPS API 直写后台（100条/批）</span></div>
+          <div class="flex justify-between"><span class="text-slate-500">执行模式</span><span class="font-semibold text-emerald-700">6 路并发直写后台（100条/批，约提速 6 倍）</span></div>
           <div class="flex justify-between"><span class="text-slate-500">待写入分仓任务</span><span class="font-bold text-indigo-700 tabular-nums">${entries.length} 组 / 共 ${totalItems} 次更新</span></div>
           <div class="pt-2 mt-1 border-t border-slate-200 space-y-1 max-h-48 overflow-y-auto custom-scrollbar">${whRows}</div>
         `;
@@ -1315,84 +1315,124 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         $('btnConfirmExec').disabled = true;
         $('execProgressWrap').classList.remove('hidden');
 
-        let ok = 0, fail = 0, done = 0;
         const BATCH_SIZE = 100;
+        const CONCURRENCY = 6;
+        const startTs = Date.now();
+        let ok = 0, fail = 0, done = 0;
 
-        for (const entry of entries) {
-          const store = state.stores.find(s => s.id === entry.storeId);
-          const whName = getWarehouse(entry.warehouseId)?.name || entry.warehouseId;
-          const numericWhId = /^\d+$/.test(String(entry.warehouseId)) ? Number(entry.warehouseId) : entry.warehouseId;
-          let whOk = 0, whFail = 0;
-          const whErrors = [];
-          let sampleReq = null;
+        // Build per-entry stats & flat batch queue for full 6x parallel throughput
+        const entryStats = entries.map(e => ({
+          entry: e,
+          whName: getWarehouse(e.warehouseId)?.name || e.warehouseId,
+          ok: 0, fail: 0, errors: [], sampleReq: null
+        }));
+        const queue = [];
 
+        entryStats.forEach(st => {
+          const e = st.entry;
+          const store = state.stores.find(x => x.id === e.storeId);
           if (!store) {
-            fail += entry.items.length;
-            done += entry.items.length;
-            addLog('分仓改库存', `${whName} ${entry.group}组 失败`, 'error', `未找到对应店铺 API 配置（${entry.storeId}）`);
-            continue;
+            fail += e.items.length; done += e.items.length; st.fail += e.items.length;
+            addLog('分仓改库存', `${st.whName} ${e.group}组 失败`, 'error', `未找到对应店铺 API 配置（${e.storeId}）`);
+            return;
           }
-
+          const numericWhId = /^\d+$/.test(String(e.warehouseId)) ? Number(e.warehouseId) : e.warehouseId;
           const updatePath = store.updatePath || '/v2/products/stocks';
-          for (let i = 0; i < entry.items.length; i += BATCH_SIZE) {
-            const chunk = entry.items.slice(i, i + BATCH_SIZE);
-            const stocksPayload = chunk.map(it => {
+          for (let i = 0; i < e.items.length; i += BATCH_SIZE) {
+            queue.push({ st, store, updatePath, numericWhId, chunk: e.items.slice(i, i + BATCH_SIZE), idx: i });
+          }
+        });
+
+        let cursor = 0;
+        const updateProgressUI = (label) => {
+          const pct = totalItems ? Math.round((done / totalItems) * 100) : 100;
+          const elapsed = Math.max(0.1, (Date.now() - startTs) / 1000);
+          const speed = Math.round(done / elapsed);
+          const eta = speed > 0 ? Math.max(0, Math.round((totalItems - done) / speed)) : 0;
+          $('execProgressBar').style.width = `${pct}%`;
+          $('execProgressPct').textContent = `${pct}%`;
+          $('execProgressLabel').textContent = `${label} · ${done}/${totalItems}（${speed} 条/秒，剩余约 ${eta} 秒）`;
+        };
+
+        async function postWithRetry(store, path, body, retries = 2) {
+          for (let a = 0; a <= retries; a++) {
+            try {
+              return await ozonPost(store, path, body);
+            } catch (err) {
+              const is429 = err.detail && err.detail.status === 429;
+              if (is429 && a < retries) {
+                await new Promise(r => setTimeout(r, 500 * (a + 1)));
+                continue;
+              }
+              throw err;
+            }
+          }
+        }
+
+        async function worker() {
+          while (true) {
+            const myIdx = cursor++;
+            if (myIdx >= queue.length) break;
+            const task = queue[myIdx];
+            const stocksPayload = task.chunk.map(it => {
               const row = {
                 offer_id: String(it.sku),
-                stock: Number(entry.stock),
-                warehouse_id: numericWhId
+                stock: Number(task.st.entry.stock),
+                warehouse_id: task.numericWhId
               };
               if (it.product_id) row.product_id = Number(it.product_id);
               return row;
             });
-            if (!sampleReq) sampleReq = { path: updatePath, count: stocksPayload.length, sample: stocksPayload.slice(0, 3) };
-
+            if (!task.st.sampleReq) {
+              task.st.sampleReq = { path: task.updatePath, count: stocksPayload.length, sample: stocksPayload.slice(0, 3) };
+            }
             try {
-              const respData = await ozonPost(store, updatePath, { stocks: stocksPayload });
+              const respData = await postWithRetry(task.store, task.updatePath, { stocks: stocksPayload });
               const results = Array.isArray(respData.result) ? respData.result : [];
               if (results.length) {
                 results.forEach(r => {
                   if (r && r.updated === false) {
-                    fail++; whFail++;
-                    if (whErrors.length < 5) whErrors.push({ sku: r.offer_id, errors: r.errors });
+                    fail++; task.st.fail++;
+                    if (task.st.errors.length < 5) task.st.errors.push({ sku: r.offer_id, errors: r.errors });
                   } else {
-                    ok++; whOk++;
+                    ok++; task.st.ok++;
                   }
                 });
               } else {
-                ok += chunk.length; whOk += chunk.length;
+                ok += task.chunk.length; task.st.ok += task.chunk.length;
               }
             } catch (err) {
-              fail += chunk.length; whFail += chunk.length;
-              if (whErrors.length < 5) whErrors.push({ batch: `${i + 1}-${i + chunk.length}`, error: err.message, detail: err.detail });
+              fail += task.chunk.length; task.st.fail += task.chunk.length;
+              if (task.st.errors.length < 5) task.st.errors.push({ batch: `${task.idx + 1}-${task.idx + task.chunk.length}`, error: err.message, detail: err.detail });
             }
-
-            done += chunk.length;
-            const pct = Math.round((done / totalItems) * 100);
-            $('execProgressBar').style.width = `${pct}%`;
-            $('execProgressPct').textContent = `${pct}%`;
-            $('execProgressLabel').textContent = `[${whName}·${entry.group}组] 正在同步后台 ${done} / ${totalItems}...`;
+            done += task.chunk.length;
+            updateProgressUI(`并发 ${CONCURRENCY}x 同步中 [${task.st.whName}·${task.st.entry.group}组]`);
           }
+        }
 
-          if (whFail === 0 && state.whMatrixInputs[entry.warehouseId]) {
-            state.whMatrixInputs[entry.warehouseId][entry.group === 'A' ? 'a' : 'b'] = '';
+        await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, worker));
+
+        // Finalize per-warehouse logs & clear succeeded matrix inputs
+        entryStats.forEach(st => {
+          if (st.fail === 0 && state.whMatrixInputs[st.entry.warehouseId]) {
+            state.whMatrixInputs[st.entry.warehouseId][st.entry.group === 'A' ? 'a' : 'b'] = '';
           }
-
           addLog(
             '分仓改库存',
-            `${whName} ${entry.group}组 → ${entry.stock}`,
-            whFail === 0 ? 'success' : (whOk > 0 ? 'warning' : 'error'),
-            `成功 ${whOk} 条，失败 ${whFail} 条`,
-            { request: sampleReq, errors: whErrors }
+            `${st.whName} ${st.entry.group}组 → ${st.entry.stock}`,
+            st.fail === 0 ? 'success' : (st.ok > 0 ? 'warning' : 'error'),
+            `成功 ${st.ok} 条，失败 ${st.fail} 条（6 路并发，100 条/批）`,
+            { request: st.sampleReq, errors: st.errors }
           );
-        }
+        });
 
         saveState();
         renderAll();
+        const totalSec = ((Date.now() - startTs) / 1000).toFixed(1);
         setTimeout(() => {
           $('confirmExecModal').classList.add('hidden');
           $('confirmExecModal').classList.remove('flex');
-          toast(fail === 0 ? `已成功同步 ${ok} 条库存到后台！` : `同步完成：成功 ${ok} 条，失败 ${fail} 条（详见执行日志）`, fail === 0 ? 'success' : 'warning');
+          toast(fail === 0 ? `已成功同步 ${ok} 条库存（耗时 ${totalSec} 秒）！` : `完成（${totalSec} 秒）：成功 ${ok} 条，失败 ${fail} 条`, fail === 0 ? 'success' : 'warning');
         }, 300);
       }
 
