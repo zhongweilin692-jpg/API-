@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>API 在线改库存工作台 v2.1</title>
+  <title>API 在线改库存工作台 v2.2</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -33,7 +33,7 @@
           <div class="min-w-0">
             <div class="flex items-center gap-2 min-w-0">
               <h1 class="text-sm sm:text-base font-bold text-slate-900 truncate">API 在线改库存工作台</h1>
-              <span class="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-700 text-[10px] font-bold font-mono shrink-0">v2.1</span>
+              <span class="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-700 text-[10px] font-bold font-mono shrink-0">v2.2</span>
             </div>
             <p class="text-[11px] text-slate-500 hidden sm:block truncate">先拉取店铺全部在线仓库 · 双条件自动筛选 · 批量修改库存</p>
           </div>
@@ -157,11 +157,27 @@
             </div>
           </div>
 
-          <div class="p-4 sm:p-5">
+          <div class="p-4 sm:p-5 space-y-3">
+            <!-- Pull progress / summary banner matching user screenshot -->
+            <div id="pullStatusBanner" class="hidden rounded-xl bg-slate-900 text-slate-200 px-4 py-3 text-xs font-mono leading-relaxed border border-slate-800">
+              <div id="pullStatusLine1" class="text-slate-300">进度：0/0 个店核计完成</div>
+              <div id="pullStatusLine2" class="text-white mt-0.5">拉取完成：A 0 个 / B 0 个。下面每个仓填好库存，确认后才写入。</div>
+            </div>
+
             <div id="warehouseEmptyState" class="hidden text-center py-6 text-xs text-slate-400">
               尚未识别到在线仓库。请先在「API 管理」添加店铺接口，再点击右上角「拉取全部在线仓库」（或点击「导入商品」自动识别仓库）。
             </div>
-            <div id="warehouseGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5"></div>
+
+            <!-- Store-grouped Warehouse A/B Matrix -->
+            <div id="warehouseGrid" class="space-y-4"></div>
+
+            <div id="matrixActionBar" class="hidden pt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span class="text-slate-500">提示：输入框留空（显示「不填」）表示跳过该仓该组，不修改库存；填好数字后自动生成预览。</span>
+              <div class="flex items-center gap-2">
+                <button type="button" id="btnClearMatrixInputs" class="h-8 px-3 rounded-lg border border-slate-200 bg-white text-slate-600 font-medium hover:bg-slate-50 transition">清空已填</button>
+                <button type="button" id="btnApplyMatrixToPreview" class="h-8 px-3.5 rounded-lg bg-indigo-600 text-white font-semibold hover:bg-indigo-700 transition shadow-sm">确认并写入已填库存</button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -570,7 +586,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
 
   <script>
     (function () {
-      const APP_VERSION = 'v2.1';
+      const APP_VERSION = 'v2.2';
       const STORAGE_KEY = 'inventory_api_workbench_prod_v1';
 
       const DEFAULT_TEMPLATE = JSON.stringify({
@@ -594,6 +610,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         thresholdPrice: 135,
         globalRule: { modeA: 'set', valA: 999, modeB: 'set', valB: 0 },
         whRules: {},
+        whMatrixInputs: {},
         payloadTemplate: DEFAULT_TEMPLATE,
         stores: [],
         warehouses: [],
@@ -614,6 +631,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
             payloadTemplate: state.payloadTemplate,
             globalRule: state.globalRule,
             whRules: state.whRules,
+            whMatrixInputs: state.whMatrixInputs,
             stores: state.stores,
             warehouses: state.warehouses,
             products: state.products,
@@ -635,6 +653,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
             state.payloadTemplate = parsed.payloadTemplate || DEFAULT_TEMPLATE;
             if (parsed.globalRule) state.globalRule = parsed.globalRule;
             if (parsed.whRules && typeof parsed.whRules === 'object') state.whRules = parsed.whRules;
+            if (parsed.whMatrixInputs && typeof parsed.whMatrixInputs === 'object') state.whMatrixInputs = parsed.whMatrixInputs;
             state.stores = Array.isArray(parsed.stores) ? parsed.stores.map(st => ({
               ...st,
               clientId: st.clientId || st.id || '',
@@ -820,6 +839,8 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         const list = getScopedWarehouses();
         const grid = $('warehouseGrid');
         const empty = $('warehouseEmptyState');
+        const statusBanner = $('pullStatusBanner');
+        const matrixBar = $('matrixActionBar');
         const whSel = $('activeWarehouseSelect');
         if (whSel) {
           whSel.innerHTML = `<option value="ALL">全部已选在线仓 (${list.filter(w => w.selected).length})</option>` +
@@ -832,41 +853,98 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         if (!list.length) {
           grid.innerHTML = '';
           empty.classList.remove('hidden');
+          statusBanner.classList.add('hidden');
+          matrixBar.classList.add('hidden');
           return;
         }
         empty.classList.add('hidden');
-        grid.innerHTML = list.map(w => {
-          const whProds = state.products.filter(p => p.warehouseId === w.id);
-          const cntA = whProds.filter(p => getCondition(p) === 'A').length;
-          const cntB = whProds.filter(p => getCondition(p) === 'B').length;
-          const isFocused = state.activeWarehouseId === w.id;
-          const hasCustom = !!state.whRules[w.id];
+        statusBanner.classList.remove('hidden');
+        matrixBar.classList.remove('hidden');
+
+        // Group warehouses by store
+        const byStore = {};
+        list.forEach(w => {
+          if (!byStore[w.storeId]) byStore[w.storeId] = [];
+          byStore[w.storeId].push(w);
+        });
+        const storeIds = Object.keys(byStore);
+        const allScopedProds = state.products.filter(p => storeIds.includes(p.storeId));
+        const totalAllA = allScopedProds.filter(p => getCondition(p) === 'A').length;
+        const totalAllB = allScopedProds.filter(p => getCondition(p) === 'B').length;
+        $('pullStatusLine1').textContent = `进度：${storeIds.length}/${storeIds.length} 个店核计完成`;
+        $('pullStatusLine2').textContent = `拉取完成：A ${totalAllA} 个 / B ${totalAllB} 个。下面每个仓填好库存，确认后才写入。`;
+
+        grid.innerHTML = storeIds.map(storeId => {
+          const whs = byStore[storeId];
+          const storeName = getStoreName(storeId);
+          const storeProds = state.products.filter(p => p.storeId === storeId);
+          const storeA = storeProds.filter(p => getCondition(p) === 'A').length;
+          const storeB = storeProds.filter(p => getCondition(p) === 'B').length;
+          const onlineTotal = storeA + storeB;
+
+          const rowsHtml = whs.map(w => {
+            const whProds = state.products.filter(p => p.warehouseId === w.id && p.storeId === storeId);
+            const cntA = whProds.filter(p => getCondition(p) === 'A').length;
+            const cntB = whProds.filter(p => getCondition(p) === 'B').length;
+            const inputs = state.whMatrixInputs[w.id] || { a: '', b: '' };
+            const whType = w.region && /rfbs/i.test(w.region) ? 'rFBS' : (w.region && /fbs/i.test(w.region) ? 'FBS' : (w.region || 'FBS'));
+            const isFocused = state.activeWarehouseId === w.id;
+            return `
+              <tr class="border-t border-slate-800 hover:bg-slate-800/60 transition ${isFocused ? 'bg-indigo-950/50' : ''}">
+                <td class="px-4 py-3">
+                  <div class="flex items-center gap-2.5">
+                    <input type="checkbox" data-wh-id="${escapeHtml(w.id)}" ${w.selected ? 'checked' : ''} class="wh-checkbox rounded border-slate-600 bg-slate-800 text-indigo-500 focus:ring-indigo-500 cursor-pointer" />
+                    <div class="min-w-0">
+                      <button type="button" data-focus-wh="${escapeHtml(w.id)}" class="text-left font-medium text-slate-100 hover:text-cyan-300 transition truncate block">${escapeHtml(w.name)}</button>
+                      <div class="text-[10px] font-mono text-slate-500">ID: ${escapeHtml(w.id)}</div>
+                    </div>
+                  </div>
+                </td>
+                <td class="px-3 py-3 whitespace-nowrap">
+                  <span class="px-2.5 py-0.5 rounded-full border border-slate-600 bg-slate-800/90 text-slate-300 text-[11px] font-medium">${escapeHtml(whType)}</span>
+                </td>
+                <td class="px-3 py-3 font-bold text-white tabular-nums text-sm">${cntA}</td>
+                <td class="px-3 py-3">
+                  <input type="number" min="0" data-matrix-wh="${escapeHtml(w.id)}" data-matrix-group="a" value="${escapeHtml(inputs.a ?? '')}" placeholder="不填"
+                    class="w-24 h-9 px-3 rounded-lg border text-xs font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition ${
+                      inputs.a !== '' && inputs.a !== undefined
+                        ? 'border-emerald-400 bg-emerald-950/60 text-emerald-200'
+                        : 'border-slate-700 bg-slate-900/90 text-slate-200 placeholder-slate-500'
+                    }" />
+                </td>
+                <td class="px-3 py-3 font-bold text-white tabular-nums text-sm">${cntB}</td>
+                <td class="px-4 py-3">
+                  <input type="number" min="0" data-matrix-wh="${escapeHtml(w.id)}" data-matrix-group="b" value="${escapeHtml(inputs.b ?? '')}" placeholder="不填"
+                    class="w-24 h-9 px-3 rounded-lg border text-xs font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition ${
+                      inputs.b !== '' && inputs.b !== undefined
+                        ? 'border-violet-400 bg-violet-950/60 text-violet-200'
+                        : 'border-slate-700 bg-slate-900/90 text-slate-200 placeholder-slate-500'
+                    }" />
+                </td>
+              </tr>
+            `;
+          }).join('');
+
           return `
-            <div class="flex flex-col gap-2 p-3 rounded-xl border transition ${
-              isFocused ? 'border-indigo-600 bg-indigo-50/70 ring-1 ring-indigo-500/30' : (w.selected ? 'border-indigo-200 bg-indigo-50/25' : 'border-slate-200 bg-white')
-            }">
-              <div class="flex items-start gap-2.5">
-                <input type="checkbox" data-wh-id="${escapeHtml(w.id)}" ${w.selected ? 'checked' : ''} class="wh-checkbox mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer" />
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center justify-between gap-1.5">
-                    <span class="text-xs font-semibold text-slate-900 truncate">${escapeHtml(w.name)}</span>
-                    <span class="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-medium shrink-0">在线</span>
-                  </div>
-                  <div class="mt-0.5 flex items-center justify-between text-[11px] text-slate-500">
-                    <span class="truncate">${escapeHtml(getStoreName(w.storeId))} · ${escapeHtml(w.region || w.id)}</span>
-                    <span class="tabular-nums shrink-0">${whProds.length} 商品</span>
-                  </div>
-                </div>
+            <div class="rounded-2xl overflow-hidden border border-slate-800 bg-slate-900 shadow-sm">
+              <div class="px-4 sm:px-5 py-3 bg-slate-950/80 border-b border-slate-800 flex flex-wrap items-center gap-2.5">
+                <span class="text-sm font-bold text-cyan-400 tracking-wide">${escapeHtml(storeName)}</span>
+                <span class="text-xs text-slate-400 tabular-nums">在线 ${onlineTotal} · A ${storeA} / B ${storeB}</span>
               </div>
-              <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/70 text-[10px]">
-                <div class="flex items-center gap-1.5">
-                  <span class="px-1.5 py-0.5 rounded bg-emerald-100/80 text-emerald-800 font-medium tabular-nums">A: ${cntA}</span>
-                  <span class="px-1.5 py-0.5 rounded bg-violet-100/80 text-violet-800 font-medium tabular-nums">B: ${cntB}</span>
-                  ${hasCustom ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">独立规则</span>' : ''}
-                </div>
-                <button type="button" data-focus-wh="${escapeHtml(w.id)}" class="px-2 py-0.5 rounded-md font-medium transition ${
-                  isFocused ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200 text-indigo-700 hover:bg-indigo-50'
-                }">${isFocused ? '当前分仓' : '分仓操作'}</button>
+              <div class="overflow-x-auto custom-scrollbar">
+                <table class="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr class="text-[11px] font-medium text-slate-400 bg-slate-900">
+                      <th class="px-4 py-2.5 min-w-[180px]">仓库</th>
+                      <th class="px-3 py-2.5 w-24">类型</th>
+                      <th class="px-3 py-2.5 w-24">A组商品</th>
+                      <th class="px-3 py-2.5 w-32">A组库存</th>
+                      <th class="px-3 py-2.5 w-24">B组商品</th>
+                      <th class="px-4 py-2.5 w-32">B组库存</th>
+                    </tr>
+                  </thead>
+                  <tbody>${rowsHtml}</tbody>
+                </table>
               </div>
             </div>
           `;
@@ -1670,6 +1748,49 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         renderProductTable();
       });
 
+      $('warehouseGrid').addEventListener('input', (e) => {
+        const whId = e.target.dataset.matrixWh;
+        const grp = e.target.dataset.matrixGroup;
+        if (!whId || !grp) return;
+        if (!state.whMatrixInputs[whId]) state.whMatrixInputs[whId] = { a: '', b: '' };
+        const valStr = e.target.value.trim();
+        state.whMatrixInputs[whId][grp] = valStr;
+        const cond = grp === 'a' ? 'A' : 'B';
+        state.products.forEach(p => {
+          if (p.warehouseId === whId && getCondition(p) === cond) {
+            p.newStock = valStr === '' ? null : Math.max(0, Math.round(Number(valStr) || 0));
+          }
+        });
+        // Update input highlight immediately without losing focus
+        if (valStr !== '') {
+          e.target.className = grp === 'a'
+            ? 'w-24 h-9 px-3 rounded-lg border text-xs font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition border-emerald-400 bg-emerald-950/60 text-emerald-200'
+            : 'w-24 h-9 px-3 rounded-lg border text-xs font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition border-violet-400 bg-violet-950/60 text-violet-200';
+        } else {
+          e.target.className = 'w-24 h-9 px-3 rounded-lg border text-xs font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition border-slate-700 bg-slate-900/90 text-slate-200 placeholder-slate-500';
+        }
+        saveState();
+        renderThresholdsAndKPIs();
+        renderProductTable();
+      });
+
+      $('btnClearMatrixInputs').addEventListener('click', () => {
+        state.whMatrixInputs = {};
+        state.products.forEach(p => { p.newStock = null; });
+        saveState();
+        renderAll();
+        toast('已清空所有分仓 A/B 组库存输入框', 'info');
+      });
+
+      $('btnApplyMatrixToPreview').addEventListener('click', () => {
+        const pending = getScopedProducts().filter(p => p.newStock !== null && p.newStock !== p.stock);
+        if (!pending.length) {
+          toast('请先在任意仓库的「A组库存」或「B组库存」填入目标数值（留空表示不修改）', 'warning');
+          return;
+        }
+        openExecuteModal();
+      });
+
       $('warehouseGrid').addEventListener('click', (e) => {
         const focusId = e.target.dataset.focusWh;
         if (!focusId) return;
@@ -1815,6 +1936,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         state.stores = [];
         state.warehouses = [];
         state.products = [];
+        state.whMatrixInputs = {};
         state.selectedIds.clear();
         state.logs = [];
         state.activeStoreId = 'ALL';
