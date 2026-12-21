@@ -631,7 +631,15 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
             state.payloadTemplate = parsed.payloadTemplate || DEFAULT_TEMPLATE;
             if (parsed.globalRule) state.globalRule = parsed.globalRule;
             if (parsed.whRules && typeof parsed.whRules === 'object') state.whRules = parsed.whRules;
-            state.stores = Array.isArray(parsed.stores) ? parsed.stores : [];
+            state.stores = Array.isArray(parsed.stores) ? parsed.stores.map(st => ({
+              ...st,
+              clientId: st.clientId || st.id || '',
+              apiKey: st.apiKey || st.token || '',
+              baseUrl: st.baseUrl || 'https://api-seller.ozon.ru',
+              warehousePath: (!st.warehousePath || st.warehousePath === '/v1/warehouses/online') ? '/v1/warehouse/list' : st.warehousePath,
+              updatePath: (!st.updatePath || st.updatePath === '/v1/inventory/update') ? '/v2/products/stocks' : st.updatePath,
+              method: 'POST'
+            })) : [];
             state.warehouses = Array.isArray(parsed.warehouses) ? parsed.warehouses : [];
             state.products = Array.isArray(parsed.products) ? parsed.products : [];
             state.logs = Array.isArray(parsed.logs) ? parsed.logs : [];
@@ -1056,7 +1064,12 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
               'Api-Key': String(s.apiKey || s.token || '')
             };
             const resp = await fetch(url, { method: 'POST', headers, body: '{}' });
-            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            if (!resp.ok) {
+              const errTxt = await resp.text().catch(() => '');
+              const e = new Error(`HTTP ${resp.status}`);
+              e.detail = { url, status: resp.status, response: errTxt.slice(0, 500) };
+              throw e;
+            }
             const data = await resp.json();
             const whList = Array.isArray(data) ? data : (data.result || data.warehouses || data.data || []);
             whList.forEach(w => {
@@ -1080,7 +1093,9 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
           } catch (err) {
             failCount++;
             s.status = '请求异常';
-            addLog('拉取仓库', `${s.name} 拉取失败`, 'error', `网络或 CORS 错误：${err.message}`);
+            const base = (s.baseUrl || 'https://api-seller.ozon.ru').replace(/\/$/, '');
+            const reqUrl = base + (s.warehousePath || '/v1/warehouse/list');
+            addLog('拉取仓库', `${s.name} 拉取失败`, 'error', `请求失败：${err.message}（${reqUrl}）`, err.detail || { url: reqUrl, error: err.message });
           }
         }
 
@@ -1206,7 +1221,10 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
                   'Api-Key': String(store.apiKey || store.token || '')
                 };
                 const resp = await fetch(url, { method: 'POST', headers, body: bodyStr });
-                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                if (!resp.ok) {
+                  const errTxt = await resp.text().catch(() => '');
+                  throw new Error(`HTTP ${resp.status}: ${errTxt.slice(0, 200)}`);
+                }
                 item.stock = item.newStock;
                 item.newStock = null;
                 ok++; whOk++;
