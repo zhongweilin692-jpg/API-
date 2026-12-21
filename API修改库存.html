@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>API 在线改库存工作台 v2.2</title>
+  <title>API 在线改库存工作台 v2.4</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -33,7 +33,7 @@
           <div class="min-w-0">
             <div class="flex items-center gap-2 min-w-0">
               <h1 class="text-sm sm:text-base font-bold text-slate-900 truncate">API 在线改库存工作台</h1>
-              <span class="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-700 text-[10px] font-bold font-mono shrink-0">v2.2</span>
+              <span class="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-700 text-[10px] font-bold font-mono shrink-0">v2.4</span>
             </div>
             <p class="text-[11px] text-slate-500 hidden sm:block truncate">先拉取店铺全部在线仓库 · 双条件自动筛选 · 批量修改库存</p>
           </div>
@@ -133,23 +133,23 @@
           </div>
         </div>
 
-        <!-- Step 1: Select Store API & Pull Online Warehouses -->
+        <!-- Step 1: Store & Warehouse A/B Matrix -->
         <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-          <div class="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div class="flex items-center gap-2.5">
               <span class="w-6 h-6 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center shrink-0">1</span>
               <div>
-                <h2 class="text-sm font-bold text-slate-900">自动识别店铺全部在线仓库（分仓管理）</h2>
-                <p class="text-[11px] text-slate-500">先通过 API 拉取并识别全部在线仓库，点击任意仓库可单独配置该仓的条件 A/B 改库存规则</p>
+                <h2 class="text-sm font-bold text-slate-900">拉取仓库与在线商品（仅「销售中」+「准备销售」）</h2>
+                <p class="text-[11px] text-slate-500">自动跳过档案/错误/下架商品以大幅提速；下方表格按仓填入 A/B 组库存（不填=跳过）</p>
               </div>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-              <select id="activeStoreSelect" class="h-8 px-2.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 min-w-[160px]">
+              <select id="activeStoreSelect" class="h-8 px-2.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 min-w-[140px]">
                 <option value="ALL">全部已启用店铺</option>
               </select>
               <button type="button" id="btnPullWarehouses" class="h-8 px-3 rounded-lg bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700 transition flex items-center gap-1.5 shadow-sm">
                 <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
-                拉取全部在线仓库
+                一键拉取仓库与商品
               </button>
               <button type="button" id="btnSelectAllWarehouses" class="h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-600 text-xs font-medium hover:bg-slate-100 transition">
                 全选 / 反选
@@ -157,11 +157,35 @@
             </div>
           </div>
 
+          <!-- Compact Threshold Bar -->
+          <div class="px-4 sm:px-5 py-2.5 bg-slate-50/80 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px]">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold">A组</span>
+              <span class="text-slate-600" id="condATitle">500g 以下 且 最高价格 &lt; 135 RMB</span>
+              <span class="text-slate-300 hidden sm:inline">|</span>
+              <span class="px-2 py-0.5 rounded-full bg-violet-100 text-violet-800 font-semibold">B组</span>
+              <span class="text-slate-600" id="condBTitle">500g 以上 或 (500g 以下 且 最高价格 ≥ 135 RMB)</span>
+              <span class="px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 font-medium">同步范围：销售中 (IN_SALE) + 准备销售 (TO_SUPPLY)</span>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <label class="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-2 py-1">
+                <span class="text-slate-500">重量</span>
+                <input id="thresholdWeight" type="number" min="0" step="10" value="500" class="w-12 text-right font-semibold text-slate-800 bg-transparent focus:outline-none tabular-nums" />
+                <span class="text-slate-400">g</span>
+              </label>
+              <label class="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-2 py-1">
+                <span class="text-slate-500">最高价</span>
+                <input id="thresholdPrice" type="number" min="0" step="1" value="135" class="w-12 text-right font-semibold text-slate-800 bg-transparent focus:outline-none tabular-nums" />
+                <span class="text-slate-400">RMB</span>
+              </label>
+            </div>
+          </div>
+
           <div class="p-4 sm:p-5 space-y-3">
-            <!-- Pull progress / summary banner matching user screenshot -->
-            <div id="pullStatusBanner" class="hidden rounded-xl bg-slate-900 text-slate-200 px-4 py-3 text-xs font-mono leading-relaxed border border-slate-800">
-              <div id="pullStatusLine1" class="text-slate-300">进度：0/0 个店核计完成</div>
-              <div id="pullStatusLine2" class="text-white mt-0.5">拉取完成：A 0 个 / B 0 个。下面每个仓填好库存，确认后才写入。</div>
+            <!-- Pull progress / summary banner (light workbench theme) -->
+            <div id="pullStatusBanner" class="hidden rounded-xl bg-indigo-50/70 border border-indigo-200/80 px-4 py-2.5 text-xs leading-relaxed">
+              <div id="pullStatusLine1" class="text-indigo-700 font-medium">进度：0/0 个店核计完成</div>
+              <div id="pullStatusLine2" class="text-indigo-950 font-semibold mt-0.5">拉取完成：A 0 个 / B 0 个。下面每个仓填好库存，确认后才写入。</div>
             </div>
 
             <div id="warehouseEmptyState" class="hidden text-center py-6 text-xs text-slate-400">
@@ -172,133 +196,14 @@
             <div id="warehouseGrid" class="space-y-4"></div>
 
             <div id="matrixActionBar" class="hidden pt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span class="text-slate-500">提示：输入框留空（显示「不填」）表示跳过该仓该组，不修改库存；填好数字后自动生成预览。</span>
+              <span class="text-slate-500">提示：留空（显示「不填」）表示跳过该仓该组；填入目标库存后自动同步下方商品明细预览。</span>
               <div class="flex items-center gap-2">
                 <button type="button" id="btnClearMatrixInputs" class="h-8 px-3 rounded-lg border border-slate-200 bg-white text-slate-600 font-medium hover:bg-slate-50 transition">清空已填</button>
-                <button type="button" id="btnApplyMatrixToPreview" class="h-8 px-3.5 rounded-lg bg-indigo-600 text-white font-semibold hover:bg-indigo-700 transition shadow-sm">确认并写入已填库存</button>
+                <button type="button" id="btnApplyMatrixToPreview" class="h-8 px-4 rounded-lg bg-indigo-600 text-white font-semibold hover:bg-indigo-700 transition shadow-sm disabled:opacity-40 disabled:cursor-not-allowed">
+                  确认并写入库存 (<span id="btnSubmitCount" class="tabular-nums">0</span>)
+                </button>
               </div>
             </div>
-          </div>
-        </div>
-
-        <!-- Step 2: Two Condition Rules -->
-        <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-          <div class="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div class="flex items-center gap-2.5">
-              <span class="w-6 h-6 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center shrink-0">2</span>
-              <div>
-                <h2 class="text-sm font-bold text-slate-900">双条件筛选与分仓库改库存规则</h2>
-                <p class="text-[11px] text-slate-500">可切换任意已识别仓库配置独立规则；默认按 500g 与 135 RMB 店铺「最高价格」互斥切分</p>
-              </div>
-            </div>
-            <div class="flex flex-wrap items-center gap-2 text-xs">
-              <label class="flex items-center gap-1.5 bg-indigo-50 border border-indigo-200 rounded-lg px-2.5 py-1">
-                <span class="text-indigo-700 font-medium">当前作用仓</span>
-                <select id="activeWarehouseSelect" class="font-semibold text-indigo-900 bg-transparent focus:outline-none max-w-[150px]">
-                  <option value="ALL">全部已选在线仓</option>
-                </select>
-              </label>
-              <button type="button" id="btnResetWhRule" class="hidden px-2 py-1 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100">恢复跟随全局</button>
-              <label class="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1">
-                <span class="text-slate-500">重量阈值</span>
-                <input id="thresholdWeight" type="number" min="0" step="10" value="500" class="w-16 text-right font-semibold text-slate-800 bg-transparent focus:outline-none tabular-nums" />
-                <span class="text-slate-400">g</span>
-              </label>
-              <label class="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1">
-                <span class="text-slate-500">最高价阈值</span>
-                <input id="thresholdPrice" type="number" min="0" step="1" value="135" class="w-16 text-right font-semibold text-slate-800 bg-transparent focus:outline-none tabular-nums" />
-                <span class="text-slate-400">RMB</span>
-              </label>
-            </div>
-          </div>
-
-          <div class="p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <!-- Condition A Card -->
-            <div class="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 flex flex-col justify-between gap-3">
-              <div class="flex items-start justify-between gap-2">
-                <div>
-                  <div class="flex items-center gap-2">
-                    <span class="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-semibold">条件 A</span>
-                    <span class="text-xs font-bold text-emerald-950" id="condATitle">500g 以下 且 最高价格 &lt; 135 RMB</span>
-                  </div>
-                  <p class="text-[11px] text-emerald-800/80 mt-1">数学规则：<code class="bg-emerald-100/80 px-1 rounded">重量 &lt; <span class="thW">500</span>g &amp;&amp; 最高价格 &lt; <span class="thP">135</span></code></p>
-                </div>
-                <span class="px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-emerald-700 text-xs font-bold tabular-nums shrink-0">命中 <span id="cardCondACount">0</span></span>
-              </div>
-
-              <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                <div>
-                  <label class="block text-[10px] font-medium text-emerald-900/70 mb-1">修改方式</label>
-                  <select id="ruleAMode" class="w-full h-8 px-2 rounded-lg border border-emerald-200 bg-white text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/30">
-                    <option value="set">固定值设为</option>
-                    <option value="add">在原库存上增加 (+)</option>
-                    <option value="sub">在原库存上减少 (-)</option>
-                    <option value="pct">按比例调整 (%)</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="block text-[10px] font-medium text-emerald-900/70 mb-1">目标数值</label>
-                  <input id="ruleAValue" type="number" value="999" class="w-full h-8 px-2.5 rounded-lg border border-emerald-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 tabular-nums" />
-                </div>
-                <div class="col-span-2 sm:col-span-1 flex items-end">
-                  <button type="button" id="btnApplyRuleA" class="w-full h-8 px-3 rounded-lg bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-700 transition">
-                    预览条件 A 变更
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Condition B Card -->
-            <div class="rounded-xl border border-violet-200 bg-violet-50/40 p-4 flex flex-col justify-between gap-3">
-              <div class="flex items-start justify-between gap-2">
-                <div>
-                  <div class="flex items-center gap-2">
-                    <span class="px-2 py-0.5 rounded-full bg-violet-600 text-white text-[11px] font-semibold">条件 B</span>
-                    <span class="text-xs font-bold text-violet-950" id="condBTitle">500g 以上 或 (500g 以下 且 最高价格 ≥ 135 RMB)</span>
-                  </div>
-                  <p class="text-[11px] text-violet-800/80 mt-1">数学规则：<code class="bg-violet-100/80 px-1 rounded">重量 ≥ <span class="thW">500</span>g || (重量 &lt; <span class="thW">500</span>g &amp;&amp; 最高价格 ≥ <span class="thP">135</span>)</code></p>
-                </div>
-                <span class="px-2.5 py-1 rounded-lg bg-white border border-violet-200 text-violet-700 text-xs font-bold tabular-nums shrink-0">命中 <span id="cardCondBCount">0</span></span>
-              </div>
-
-              <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                <div>
-                  <label class="block text-[10px] font-medium text-violet-900/70 mb-1">修改方式</label>
-                  <select id="ruleBMode" class="w-full h-8 px-2 rounded-lg border border-violet-200 bg-white text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-violet-500/30">
-                    <option value="set">固定值设为</option>
-                    <option value="add">在原库存上增加 (+)</option>
-                    <option value="sub">在原库存上减少 (-)</option>
-                    <option value="pct">按比例调整 (%)</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="block text-[10px] font-medium text-violet-900/70 mb-1">目标数值</label>
-                  <input id="ruleBValue" type="number" value="0" class="w-full h-8 px-2.5 rounded-lg border border-violet-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-violet-500/30 tabular-nums" />
-                </div>
-                <div class="col-span-2 sm:col-span-1 flex items-end">
-                  <button type="button" id="btnApplyRuleB" class="w-full h-8 px-3 rounded-lg bg-violet-600 text-white text-xs font-medium hover:bg-violet-700 transition">
-                    预览条件 B 变更
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Dual Rule Action Bar -->
-          <div class="px-4 sm:px-5 py-3 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
-            <div class="flex flex-wrap items-center gap-2">
-              <button type="button" id="btnPreviewBoth" class="h-8 px-3 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100 transition flex items-center gap-1.5">
-                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
-                按分仓规则一键预览
-              </button>
-              <button type="button" id="btnClearPreview" class="h-8 px-3 rounded-lg border border-slate-200 bg-white text-slate-600 text-xs font-medium hover:bg-slate-100 transition">
-                清空预览变更
-              </button>
-            </div>
-            <button type="button" id="btnExecuteSubmit" class="h-9 px-4 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition flex items-center gap-1.5 shadow-sm disabled:opacity-40 disabled:cursor-not-allowed">
-              <i data-lucide="send" class="w-3.5 h-3.5"></i>
-              通过 API 提交改库存 (<span id="btnSubmitCount" class="tabular-nums">0</span>)
-            </button>
           </div>
         </div>
 
@@ -586,7 +491,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
 
   <script>
     (function () {
-      const APP_VERSION = 'v2.2';
+      const APP_VERSION = 'v2.4';
       const STORAGE_KEY = 'inventory_api_workbench_prod_v1';
 
       const DEFAULT_TEMPLATE = JSON.stringify({
@@ -745,33 +650,9 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         return state.globalRule;
       }
 
-      function syncRuleInputs() {
-        const whId = state.activeWarehouseId;
-        const rule = getRuleForWarehouse(whId);
-        $('ruleAMode').value = rule.modeA || 'set';
-        $('ruleAValue').value = rule.valA ?? 999;
-        $('ruleBMode').value = rule.modeB || 'set';
-        $('ruleBValue').value = rule.valB ?? 0;
-        const hasCustom = whId !== 'ALL' && !!state.whRules[whId];
-        $('btnResetWhRule').classList.toggle('hidden', !hasCustom);
-      }
+      function syncRuleInputs() {}
 
-      function persistCurrentRuleInput() {
-        const r = {
-          modeA: $('ruleAMode').value,
-          valA: Number($('ruleAValue').value) || 0,
-          modeB: $('ruleBMode').value,
-          valB: Number($('ruleBValue').value) || 0
-        };
-        if (state.activeWarehouseId === 'ALL') {
-          state.globalRule = r;
-        } else {
-          state.whRules[state.activeWarehouseId] = r;
-        }
-        saveState();
-        renderWarehouses();
-        syncRuleInputs();
-      }
+      function persistCurrentRuleInput() {}
 
       function getScopedProducts() {
         const activeStoreIds = new Set(
@@ -796,7 +677,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
           const cond = getCondition(p);
           if (state.filterTab === 'A' && cond !== 'A') return false;
           if (state.filterTab === 'B' && cond !== 'B') return false;
-          if (state.filterTab === 'CHANGED' && !(p.newStock !== null && p.newStock !== p.stock)) return false;
+          if (state.filterTab === 'CHANGED' && !(p.newStock !== null)) return false;
           if (kw) {
             const wh = getWarehouse(p.warehouseId)?.name || '';
             const st = getStoreName(p.storeId);
@@ -841,15 +722,6 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         const empty = $('warehouseEmptyState');
         const statusBanner = $('pullStatusBanner');
         const matrixBar = $('matrixActionBar');
-        const whSel = $('activeWarehouseSelect');
-        if (whSel) {
-          whSel.innerHTML = `<option value="ALL">全部已选在线仓 (${list.filter(w => w.selected).length})</option>` +
-            list.map(w => `<option value="${escapeHtml(w.id)}">${escapeHtml(w.name)}${state.whRules[w.id] ? ' [独立规则]' : ''}</option>`).join('');
-          if (state.activeWarehouseId !== 'ALL' && !list.some(w => w.id === state.activeWarehouseId)) {
-            state.activeWarehouseId = 'ALL';
-          }
-          whSel.value = state.activeWarehouseId;
-        }
         if (!list.length) {
           grid.innerHTML = '';
           empty.classList.remove('hidden');
@@ -868,16 +740,20 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
           byStore[w.storeId].push(w);
         });
         const storeIds = Object.keys(byStore);
-        const allScopedProds = state.products.filter(p => storeIds.includes(p.storeId));
-        const totalAllA = allScopedProds.filter(p => getCondition(p) === 'A').length;
-        const totalAllB = allScopedProds.filter(p => getCondition(p) === 'B').length;
-        $('pullStatusLine1').textContent = `进度：${storeIds.length}/${storeIds.length} 个店核计完成`;
+        const uniqAll = new Map();
+        state.products.filter(p => storeIds.includes(p.storeId)).forEach(p => uniqAll.set(`${p.storeId}__${p.sku}`, p));
+        const uniqArr = Array.from(uniqAll.values());
+        const totalAllA = uniqArr.filter(p => getCondition(p) === 'A').length;
+        const totalAllB = uniqArr.filter(p => getCondition(p) === 'B').length;
+        $('pullStatusLine1').textContent = `进度：${storeIds.length}/${storeIds.length} 个店核计完成（仅「销售中」+「准备销售」）`;
         $('pullStatusLine2').textContent = `拉取完成：A ${totalAllA} 个 / B ${totalAllB} 个。下面每个仓填好库存，确认后才写入。`;
 
         grid.innerHTML = storeIds.map(storeId => {
           const whs = byStore[storeId];
           const storeName = getStoreName(storeId);
-          const storeProds = state.products.filter(p => p.storeId === storeId);
+          const uniqStore = new Map();
+          state.products.filter(p => p.storeId === storeId).forEach(p => uniqStore.set(p.sku, p));
+          const storeProds = Array.from(uniqStore.values());
           const storeA = storeProds.filter(p => getCondition(p) === 'A').length;
           const storeB = storeProds.filter(p => getCondition(p) === 'B').length;
           const onlineTotal = storeA + storeB;
@@ -887,38 +763,40 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
             const cntA = whProds.filter(p => getCondition(p) === 'A').length;
             const cntB = whProds.filter(p => getCondition(p) === 'B').length;
             const inputs = state.whMatrixInputs[w.id] || { a: '', b: '' };
-            const whType = w.region && /rfbs/i.test(w.region) ? 'rFBS' : (w.region && /fbs/i.test(w.region) ? 'FBS' : (w.region || 'FBS'));
+            const whType = w.region && /rfbs/i.test(w.region) ? 'rFBS' : (w.region && /fbs/i.test(w.region) ? 'FBS' : (w.region || '在线仓'));
             const isFocused = state.activeWarehouseId === w.id;
+            const hasA = inputs.a !== '' && inputs.a !== undefined;
+            const hasB = inputs.b !== '' && inputs.b !== undefined;
             return `
-              <tr class="border-t border-slate-800 hover:bg-slate-800/60 transition ${isFocused ? 'bg-indigo-950/50' : ''}">
+              <tr class="border-t border-slate-100 hover:bg-slate-50/80 transition ${isFocused ? 'bg-indigo-50/50' : ''}">
                 <td class="px-4 py-3">
                   <div class="flex items-center gap-2.5">
-                    <input type="checkbox" data-wh-id="${escapeHtml(w.id)}" ${w.selected ? 'checked' : ''} class="wh-checkbox rounded border-slate-600 bg-slate-800 text-indigo-500 focus:ring-indigo-500 cursor-pointer" />
+                    <input type="checkbox" data-wh-id="${escapeHtml(w.id)}" ${w.selected ? 'checked' : ''} class="wh-checkbox rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer" />
                     <div class="min-w-0">
-                      <button type="button" data-focus-wh="${escapeHtml(w.id)}" class="text-left font-medium text-slate-100 hover:text-cyan-300 transition truncate block">${escapeHtml(w.name)}</button>
-                      <div class="text-[10px] font-mono text-slate-500">ID: ${escapeHtml(w.id)}</div>
+                      <button type="button" data-focus-wh="${escapeHtml(w.id)}" class="text-left font-semibold text-slate-900 hover:text-indigo-600 transition truncate block">${escapeHtml(w.name)}</button>
+                      <div class="text-[10px] font-mono text-slate-400">ID: ${escapeHtml(w.id)}</div>
                     </div>
                   </div>
                 </td>
                 <td class="px-3 py-3 whitespace-nowrap">
-                  <span class="px-2.5 py-0.5 rounded-full border border-slate-600 bg-slate-800/90 text-slate-300 text-[11px] font-medium">${escapeHtml(whType)}</span>
+                  <span class="px-2 py-0.5 rounded-full border border-slate-200 bg-slate-100 text-slate-600 text-[11px] font-medium">${escapeHtml(whType)}</span>
                 </td>
-                <td class="px-3 py-3 font-bold text-white tabular-nums text-sm">${cntA}</td>
+                <td class="px-3 py-3 font-bold text-emerald-700 tabular-nums text-sm">${cntA}</td>
                 <td class="px-3 py-3">
                   <input type="number" min="0" data-matrix-wh="${escapeHtml(w.id)}" data-matrix-group="a" value="${escapeHtml(inputs.a ?? '')}" placeholder="不填"
-                    class="w-24 h-9 px-3 rounded-lg border text-xs font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition ${
-                      inputs.a !== '' && inputs.a !== undefined
-                        ? 'border-emerald-400 bg-emerald-950/60 text-emerald-200'
-                        : 'border-slate-700 bg-slate-900/90 text-slate-200 placeholder-slate-500'
+                    class="w-24 h-8 px-2.5 rounded-lg border text-xs font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500/30 transition ${
+                      hasA
+                        ? 'border-emerald-400 bg-emerald-50 text-emerald-900'
+                        : 'border-slate-300 bg-white text-slate-800 placeholder-slate-400'
                     }" />
                 </td>
-                <td class="px-3 py-3 font-bold text-white tabular-nums text-sm">${cntB}</td>
+                <td class="px-3 py-3 font-bold text-violet-700 tabular-nums text-sm">${cntB}</td>
                 <td class="px-4 py-3">
                   <input type="number" min="0" data-matrix-wh="${escapeHtml(w.id)}" data-matrix-group="b" value="${escapeHtml(inputs.b ?? '')}" placeholder="不填"
-                    class="w-24 h-9 px-3 rounded-lg border text-xs font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition ${
-                      inputs.b !== '' && inputs.b !== undefined
-                        ? 'border-violet-400 bg-violet-950/60 text-violet-200'
-                        : 'border-slate-700 bg-slate-900/90 text-slate-200 placeholder-slate-500'
+                    class="w-24 h-8 px-2.5 rounded-lg border text-xs font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-violet-500/30 transition ${
+                      hasB
+                        ? 'border-violet-400 bg-violet-50 text-violet-900'
+                        : 'border-slate-300 bg-white text-slate-800 placeholder-slate-400'
                     }" />
                 </td>
               </tr>
@@ -926,21 +804,24 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
           }).join('');
 
           return `
-            <div class="rounded-2xl overflow-hidden border border-slate-800 bg-slate-900 shadow-sm">
-              <div class="px-4 sm:px-5 py-3 bg-slate-950/80 border-b border-slate-800 flex flex-wrap items-center gap-2.5">
-                <span class="text-sm font-bold text-cyan-400 tracking-wide">${escapeHtml(storeName)}</span>
-                <span class="text-xs text-slate-400 tabular-nums">在线 ${onlineTotal} · A ${storeA} / B ${storeB}</span>
+            <div class="rounded-xl overflow-hidden border border-slate-200 bg-white shadow-2xs">
+              <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-bold text-indigo-700">${escapeHtml(storeName)}</span>
+                  <span class="text-[11px] text-slate-500 tabular-nums">在线 ${onlineTotal} · A ${storeA} / B ${storeB}</span>
+                </div>
+                <span class="text-[10px] text-slate-400">共 ${whs.length} 个仓库</span>
               </div>
               <div class="overflow-x-auto custom-scrollbar">
                 <table class="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr class="text-[11px] font-medium text-slate-400 bg-slate-900">
-                      <th class="px-4 py-2.5 min-w-[180px]">仓库</th>
-                      <th class="px-3 py-2.5 w-24">类型</th>
-                      <th class="px-3 py-2.5 w-24">A组商品</th>
-                      <th class="px-3 py-2.5 w-32">A组库存</th>
-                      <th class="px-3 py-2.5 w-24">B组商品</th>
-                      <th class="px-4 py-2.5 w-32">B组库存</th>
+                    <tr class="text-[11px] font-semibold text-slate-500 bg-white border-b border-slate-100">
+                      <th class="px-4 py-2 min-w-[180px]">仓库</th>
+                      <th class="px-3 py-2 w-24">类型</th>
+                      <th class="px-3 py-2 w-24">A组商品</th>
+                      <th class="px-3 py-2 w-32">A组库存</th>
+                      <th class="px-3 py-2 w-24">B组商品</th>
+                      <th class="px-4 py-2 w-32">B组库存</th>
                     </tr>
                   </thead>
                   <tbody>${rowsHtml}</tbody>
@@ -973,14 +854,12 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         $('kpiCondB').textContent = countB;
         $('kpiPendingChanges').textContent = pending;
 
-        $('cardCondACount').textContent = countA;
-        $('cardCondBCount').textContent = countB;
         $('tabCountAll').textContent = scopedProducts.length;
         $('tabCountA').textContent = countA;
         $('tabCountB').textContent = countB;
         $('tabCountChanged').textContent = pending;
-        $('btnSubmitCount').textContent = pending;
-        $('btnExecuteSubmit').disabled = pending === 0;
+        if ($('btnSubmitCount')) $('btnSubmitCount').textContent = pending;
+        if ($('btnApplyMatrixToPreview')) $('btnApplyMatrixToPreview').disabled = pending === 0;
       }
 
       function renderProductTable() {
@@ -1004,7 +883,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         tbody.innerHTML = rows.map(p => {
           const cond = getCondition(p);
           const wh = getWarehouse(p.warehouseId);
-          const changed = p.newStock !== null && p.newStock !== p.stock;
+          const changed = p.newStock !== null;
           const diff = changed ? (p.newStock - p.stock) : 0;
           const diffText = changed ? (diff > 0 ? `+${diff}` : `${diff}`) : '—';
           const diffCls = diff > 0 ? 'text-emerald-600 font-semibold' : (diff < 0 ? 'text-rose-600 font-semibold' : 'text-slate-300');
@@ -1118,6 +997,63 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
       }
 
       // Actions
+      async function ozonPost(store, path, body) {
+        const base = (store.baseUrl || 'https://api-seller.ozon.ru').replace(/\/$/, '');
+        const url = base + path;
+        const headers = {
+          'Content-Type': 'application/json',
+          'Client-Id': String(store.clientId || store.id || ''),
+          'Api-Key': String(store.apiKey || store.token || '')
+        };
+        const resp = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body || {}) });
+        if (!resp.ok) {
+          const errTxt = await resp.text().catch(() => '');
+          const e = new Error(`HTTP ${resp.status}`);
+          e.detail = { url, status: resp.status, response: errTxt.slice(0, 500) };
+          throw e;
+        }
+        return resp.json();
+      }
+
+      async function fetchProductListByVisibility(store, visibility) {
+        const items = [];
+        let lastId = '';
+        for (let page = 0; page < 100; page++) {
+          const data = await ozonPost(store, '/v3/product/list', {
+            filter: { visibility },
+            last_id: lastId,
+            limit: 1000
+          });
+          const res = data.result || {};
+          const batch = Array.isArray(res.items) ? res.items : [];
+          batch.forEach(it => {
+            items.push({
+              product_id: it.product_id,
+              offer_id: String(it.offer_id || it.product_id),
+              visibility
+            });
+          });
+          if (!res.last_id || batch.length < 1000 || res.last_id === lastId) break;
+          lastId = res.last_id;
+        }
+        return items;
+      }
+
+      function normalizeWeightGrams(rawWeight, unit) {
+        const w = Number(rawWeight) || 0;
+        const u = String(unit || 'g').toLowerCase();
+        if (u === 'kg' || u === '千克' || u === '公斤') return Math.round(w * 1000);
+        if (u === 'lb' || u === 'lbs') return Math.round(w * 453.592);
+        return Math.round(w);
+      }
+
+      function setPullBanner(line1, line2) {
+        const b = $('pullStatusBanner');
+        if (b) b.classList.remove('hidden');
+        if ($('pullStatusLine1')) $('pullStatusLine1').textContent = line1;
+        if ($('pullStatusLine2')) $('pullStatusLine2').textContent = line2;
+      }
+
       async function pullOnlineWarehouses() {
         const targetStores = state.activeStoreId === 'ALL'
           ? state.stores.filter(s => s.enabled)
@@ -1130,36 +1066,33 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
 
         const btn = $('btnPullWarehouses');
         btn.disabled = true;
-        btn.innerHTML = `<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> 拉取中...`;
+        btn.innerHTML = `<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> 同步中...`;
         if (window.lucide) lucide.createIcons();
 
-        let pulledCount = 0;
+        let pulledWhCount = 0;
+        let pulledProdCount = 0;
         let failCount = 0;
 
-        for (const s of targetStores) {
+        for (let si = 0; si < targetStores.length; si++) {
+          const s = targetStores[si];
           try {
-            const base = (s.baseUrl || 'https://api-seller.ozon.ru').replace(/\/$/, '');
-            const url = base + (s.warehousePath || '/v2/warehouse/list');
-            const headers = {
-              'Content-Type': 'application/json',
-              'Client-Id': String(s.clientId || s.id || ''),
-              'Api-Key': String(s.apiKey || s.token || '')
-            };
-            const resp = await fetch(url, { method: 'POST', headers, body: '{}' });
-            if (!resp.ok) {
-              const errTxt = await resp.text().catch(() => '');
-              const e = new Error(`HTTP ${resp.status}`);
-              e.detail = { url, status: resp.status, response: errTxt.slice(0, 500) };
-              throw e;
-            }
-            const data = await resp.json();
-            const whList = Array.isArray(data) ? data : (data.warehouses || data.result || data.data || []);
+            setPullBanner(
+              `进度：正在同步第 ${si + 1}/${targetStores.length} 个店（${s.name}）...`,
+              `第 1/3 步：拉取全部在线仓库...`
+            );
+
+            // Step 1: Pull online warehouses
+            const whPath = s.warehousePath || '/v2/warehouse/list';
+            const whData = await ozonPost(s, whPath, {});
+            const whList = Array.isArray(whData) ? whData : (whData.warehouses || whData.result || whData.data || []);
+            const storeOnlineWhIds = [];
+
             whList.forEach(w => {
               const id = String(w.warehouse_id ?? w.id ?? w.code ?? '');
               if (!id) return;
               const isOnline = w.status ? !['disabled', 'blocked', 'archived'].includes(String(w.status).toLowerCase()) : true;
+              const region = w.is_rfbs ? 'rFBS' : (w.is_karantin ? '暂停' : (w.region || 'FBS'));
               const exist = state.warehouses.find(x => x.id === id && x.storeId === s.id);
-              const region = w.is_rfbs ? 'rFBS' : (w.is_karantin ? '暂停' : (w.region || '在线仓'));
               if (exist) {
                 exist.name = w.name || exist.name;
                 exist.region = region;
@@ -1168,25 +1101,128 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
               } else {
                 state.warehouses.push({ id, storeId: s.id, name: w.name || id, region, online: isOnline, selected: isOnline });
               }
-              if (isOnline) pulledCount++;
+              if (isOnline) {
+                storeOnlineWhIds.push(id);
+                pulledWhCount++;
+              }
             });
-            s.status = '连接正常';
-            addLog('拉取仓库', `${s.name} 拉取成功`, 'success', `共识别 ${whList.length} 个仓库（${url}）`, { url, count: whList.length, sample: whList.slice(0, 3) });
+
+            // Step 2: Fetch ONLY "销售中" (IN_SALE) & "准备销售" (TO_SUPPLY) in parallel!
+            setPullBanner(
+              `进度：正在同步第 ${si + 1}/${targetStores.length} 个店（${s.name} · ${storeOnlineWhIds.length} 仓）`,
+              `第 2/3 步：并行拉取「销售中 (IN_SALE)」+「准备销售 (TO_SUPPLY)」商品列表...`
+            );
+            const [inSaleList, toSupplyList] = await Promise.all([
+              fetchProductListByVisibility(s, 'IN_SALE'),
+              fetchProductListByVisibility(s, 'TO_SUPPLY')
+            ]);
+
+            // Deduplicate by offer_id (prefer IN_SALE if in both)
+            const prodMap = new Map();
+            toSupplyList.forEach(it => prodMap.set(it.offer_id, it));
+            inSaleList.forEach(it => prodMap.set(it.offer_id, it));
+            const uniqueList = Array.from(prodMap.values());
+
+            // Step 3: Batch fetch weights (v4/attributes) & prices (v5/prices) in parallel (1000/chunk)
+            const attrMap = new Map();
+            const priceMap = new Map();
+            const CHUNK = 1000;
+            for (let i = 0; i < uniqueList.length; i += CHUNK) {
+              const chunk = uniqueList.slice(i, i + CHUNK);
+              const offerIds = chunk.map(x => x.offer_id);
+              setPullBanner(
+                `进度：${s.name}（销售中 ${inSaleList.length} / 准备销售 ${toSupplyList.length}，去重 ${uniqueList.length}）`,
+                `第 3/3 步：并行拉取重量与价格 ${Math.min(i + CHUNK, uniqueList.length)} / ${uniqueList.length}...`
+              );
+              const [attrRes, priceRes] = await Promise.all([
+                ozonPost(s, '/v4/product/info/attributes', {
+                  filter: { offer_id: offerIds, visibility: 'ALL' },
+                  limit: CHUNK
+                }).catch(() => ({ result: [] })),
+                ozonPost(s, '/v5/product/info/prices', {
+                  filter: { offer_id: offerIds, visibility: 'ALL' },
+                  limit: CHUNK
+                }).catch(() => ({ items: [] }))
+              ]);
+
+              const attrs = Array.isArray(attrRes.result) ? attrRes.result : (Array.isArray(attrRes.items) ? attrRes.items : []);
+              attrs.forEach(a => {
+                attrMap.set(String(a.offer_id), {
+                  title: a.name || String(a.offer_id),
+                  weight: normalizeWeightGrams(a.weight, a.weight_unit)
+                });
+              });
+
+              const prices = Array.isArray(priceRes.items) ? priceRes.items : (Array.isArray(priceRes.result?.items) ? priceRes.result.items : []);
+              prices.forEach(pr => {
+                const pObj = pr.price || pr;
+                const priceVal = Number(pObj.price ?? pObj.old_price ?? pObj.marketing_price ?? 0);
+                priceMap.set(String(pr.offer_id), priceVal);
+              });
+            }
+
+            // Replace this store's products across its online warehouses
+            state.products = state.products.filter(p => p.storeId !== s.id);
+            const fallbackWhId = storeOnlineWhIds[0] || '';
+            uniqueList.forEach(it => {
+              const attr = attrMap.get(it.offer_id) || { title: it.offer_id, weight: 0 };
+              const maxPrice = priceMap.get(it.offer_id) ?? 0;
+              storeOnlineWhIds.forEach(whId => {
+                state.products.push({
+                  id: `${s.id}__${whId}__${it.offer_id}`,
+                  product_id: it.product_id,
+                  sku: it.offer_id,
+                  title: attr.title,
+                  storeId: s.id,
+                  warehouseId: whId,
+                  weight: attr.weight,
+                  maxPrice,
+                  visibility: it.visibility,
+                  stock: 0,
+                  newStock: null
+                });
+              });
+              if (!storeOnlineWhIds.length && fallbackWhId) {
+                state.products.push({
+                  id: `${s.id}__${it.offer_id}`,
+                  product_id: it.product_id,
+                  sku: it.offer_id,
+                  title: attr.title,
+                  storeId: s.id,
+                  warehouseId: fallbackWhId,
+                  weight: attr.weight,
+                  maxPrice,
+                  visibility: it.visibility,
+                  stock: 0,
+                  newStock: null
+                });
+              }
+            });
+
+            pulledProdCount += uniqueList.length;
+            s.status = '同步完成';
+            addLog(
+              '仓库与商品',
+              `${s.name} 同步完成`,
+              'success',
+              `在线仓库 ${storeOnlineWhIds.length} 个｜销售中 ${inSaleList.length} / 准备销售 ${toSupplyList.length}（去重 ${uniqueList.length} 款）`,
+              { store: s.name, warehouses: storeOnlineWhIds.length, inSale: inSaleList.length, toSupply: toSupplyList.length, unique: uniqueList.length }
+            );
           } catch (err) {
             failCount++;
             s.status = '请求异常';
             const base = (s.baseUrl || 'https://api-seller.ozon.ru').replace(/\/$/, '');
             const reqUrl = base + (s.warehousePath || '/v2/warehouse/list');
-            addLog('拉取仓库', `${s.name} 拉取失败`, 'error', `请求失败：${err.message}（${reqUrl}）`, err.detail || { url: reqUrl, error: err.message });
+            addLog('仓库与商品', `${s.name} 同步失败`, 'error', `请求失败：${err.message}（${reqUrl}）`, err.detail || { url: reqUrl, error: err.message });
           }
         }
 
         btn.disabled = false;
-        btn.innerHTML = `<i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> 拉取全部在线仓库`;
+        btn.innerHTML = `<i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> 一键拉取仓库与商品`;
         saveState();
         renderAll();
-        if (failCount > 0) toast(`拉取完成：成功 ${pulledCount} 仓，失败 ${failCount} 店（详见日志）`, 'warning');
-        else toast(`已拉取并勾选 ${pulledCount} 个在线仓库`, 'success');
+        if (failCount > 0) toast(`同步结束：成功 ${pulledWhCount} 仓 / ${pulledProdCount} 款，失败 ${failCount} 店`, 'warning');
+        else toast(`同步完成：${pulledWhCount} 个在线仓，共 ${pulledProdCount} 款在线商品`, 'success');
       }
 
       function applyRule(cond) {
@@ -1229,7 +1265,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
       }
 
       function openExecuteModal() {
-        const pending = getScopedProducts().filter(p => p.newStock !== null && p.newStock !== p.stock);
+        const pending = getScopedProducts().filter(p => p.newStock !== null);
         if (!pending.length) return;
         const cntA = pending.filter(p => getCondition(p) === 'A').length;
         const cntB = pending.filter(p => getCondition(p) === 'B').length;
@@ -1271,64 +1307,99 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
       }
 
       async function runExecuteBatch() {
-        const pending = getScopedProducts().filter(p => p.newStock !== null && p.newStock !== p.stock);
+        const pending = getScopedProducts().filter(p => p.newStock !== null);
         if (!pending.length) return;
         $('btnConfirmExec').disabled = true;
         $('execProgressWrap').classList.remove('hidden');
 
+        // Group by store + warehouse for clean batched Ozon /v2/products/stocks calls (100 items/request)
         const groups = {};
         pending.forEach(item => {
-          if (!groups[item.warehouseId]) groups[item.warehouseId] = [];
-          groups[item.warehouseId].push(item);
+          const key = `${item.storeId}__${item.warehouseId}`;
+          if (!groups[key]) groups[key] = { storeId: item.storeId, warehouseId: item.warehouseId, items: [] };
+          groups[key].items.push(item);
         });
 
         let ok = 0, fail = 0, done = 0;
-        for (const [whId, items] of Object.entries(groups)) {
-          const whName = getWarehouse(whId)?.name || whId;
+        const BATCH_SIZE = 100;
+
+        for (const grp of Object.values(groups)) {
+          const store = state.stores.find(s => s.id === grp.storeId);
+          const whName = getWarehouse(grp.warehouseId)?.name || grp.warehouseId;
+          const numericWhId = /^\d+$/.test(String(grp.warehouseId)) ? Number(grp.warehouseId) : grp.warehouseId;
           let whOk = 0, whFail = 0;
-          const whSamples = [];
+          const whErrors = [];
+          let sampleReq = null;
 
-          for (let i = 0; i < items.length; i++) {
-            const item = items[i];
-            const store = state.stores.find(s => s.id === item.storeId);
-            const bodyStr = buildPayload(item);
-            if (i < 3) whSamples.push({ sku: item.sku, body: (() => { try { return JSON.parse(bodyStr); } catch { return bodyStr; } })() });
+          if (!store) {
+            fail += grp.items.length;
+            done += grp.items.length;
+            addLog('分仓改库存', `${whName} 写入失败`, 'error', `未找到对应店铺 API 配置（${grp.storeId}）`);
+            continue;
+          }
 
-            if (store) {
-              try {
-                const url = (store.baseUrl || 'https://api-seller.ozon.ru').replace(/\/$/, '') + (store.updatePath || '/v2/products/stocks');
-                const headers = {
-                  'Content-Type': 'application/json',
-                  'Client-Id': String(store.clientId || store.id || ''),
-                  'Api-Key': String(store.apiKey || store.token || '')
-                };
-                const resp = await fetch(url, { method: 'POST', headers, body: bodyStr });
-                if (!resp.ok) {
-                  const errTxt = await resp.text().catch(() => '');
-                  throw new Error(`HTTP ${resp.status}: ${errTxt.slice(0, 200)}`);
-                }
-                item.stock = item.newStock;
-                item.newStock = null;
-                ok++; whOk++;
-              } catch (e) {
-                fail++; whFail++;
+          const updatePath = store.updatePath || '/v2/products/stocks';
+          for (let i = 0; i < grp.items.length; i += BATCH_SIZE) {
+            const chunk = grp.items.slice(i, i + BATCH_SIZE);
+            const stocksPayload = chunk.map(it => {
+              const row = {
+                offer_id: String(it.sku),
+                stock: Number(it.newStock),
+                warehouse_id: numericWhId
+              };
+              if (it.product_id) row.product_id = Number(it.product_id);
+              return row;
+            });
+            const reqBody = { stocks: stocksPayload };
+            if (!sampleReq) sampleReq = { path: updatePath, count: stocksPayload.length, sample: stocksPayload.slice(0, 3) };
+
+            try {
+              const respData = await ozonPost(store, updatePath, reqBody);
+              const results = Array.isArray(respData.result) ? respData.result : [];
+              if (results.length) {
+                const resMap = new Map(results.map(r => [String(r.offer_id), r]));
+                chunk.forEach(it => {
+                  const r = resMap.get(String(it.sku));
+                  if (r && r.updated === false) {
+                    fail++; whFail++;
+                    if (whErrors.length < 5) whErrors.push({ sku: it.sku, errors: r.errors });
+                  } else {
+                    it.stock = it.newStock;
+                    it.newStock = null;
+                    ok++; whOk++;
+                  }
+                });
+              } else {
+                chunk.forEach(it => {
+                  it.stock = it.newStock;
+                  it.newStock = null;
+                  ok++; whOk++;
+                });
               }
-            } else {
-              fail++; whFail++;
+            } catch (err) {
+              fail += chunk.length;
+              whFail += chunk.length;
+              if (whErrors.length < 5) whErrors.push({ batch: `${i + 1}-${i + chunk.length}`, error: err.message, detail: err.detail });
             }
-            done++;
+
+            done += chunk.length;
             const pct = Math.round((done / pending.length) * 100);
             $('execProgressBar').style.width = `${pct}%`;
             $('execProgressPct').textContent = `${pct}%`;
-            $('execProgressLabel').textContent = `[${whName}] 正在处理 ${done} / ${pending.length}：${item.sku}`;
+            $('execProgressLabel').textContent = `[${whName}] 正在同步后台 ${done} / ${pending.length}...`;
+          }
+
+          // Clear filled matrix input if this warehouse succeeded completely
+          if (whFail === 0 && state.whMatrixInputs[grp.warehouseId]) {
+            state.whMatrixInputs[grp.warehouseId] = { a: '', b: '' };
           }
 
           addLog(
             '分仓改库存',
-            `${whName} 提交完成`,
+            `${whName} 后台同步${whFail === 0 ? '成功' : '完成'}`,
             whFail === 0 ? 'success' : (whOk > 0 ? 'warning' : 'error'),
-            `成功 ${whOk} 条，失败 ${whFail} 条`,
-            whSamples
+            `成功 ${whOk} 条，失败 ${whFail} 条（每批 ${BATCH_SIZE} 条直写 ${updatePath}）`,
+            { request: sampleReq, errors: whErrors }
           );
         }
 
@@ -1337,7 +1408,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         setTimeout(() => {
           $('confirmExecModal').classList.add('hidden');
           $('confirmExecModal').classList.remove('flex');
-          toast(fail === 0 ? `成功修改 ${ok} 条商品库存` : `完成：成功 ${ok} 条，失败 ${fail} 条`, fail === 0 ? 'success' : 'warning');
+          toast(fail === 0 ? `已成功同步 ${ok} 条库存到后台！` : `同步完成：成功 ${ok} 条，失败 ${fail} 条（请查看执行日志）`, fail === 0 ? 'success' : 'warning');
         }, 300);
       }
 
@@ -1764,10 +1835,12 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         // Update input highlight immediately without losing focus
         if (valStr !== '') {
           e.target.className = grp === 'a'
-            ? 'w-24 h-9 px-3 rounded-lg border text-xs font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition border-emerald-400 bg-emerald-950/60 text-emerald-200'
-            : 'w-24 h-9 px-3 rounded-lg border text-xs font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition border-violet-400 bg-violet-950/60 text-violet-200';
+            ? 'w-24 h-8 px-2.5 rounded-lg border text-xs font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500/30 transition border-emerald-400 bg-emerald-50 text-emerald-900'
+            : 'w-24 h-8 px-2.5 rounded-lg border text-xs font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-violet-500/30 transition border-violet-400 bg-violet-50 text-violet-900';
         } else {
-          e.target.className = 'w-24 h-9 px-3 rounded-lg border text-xs font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-cyan-400/40 transition border-slate-700 bg-slate-900/90 text-slate-200 placeholder-slate-500';
+          e.target.className = grp === 'a'
+            ? 'w-24 h-8 px-2.5 rounded-lg border text-xs font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500/30 transition border-slate-300 bg-white text-slate-800 placeholder-slate-400'
+            : 'w-24 h-8 px-2.5 rounded-lg border text-xs font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-violet-500/30 transition border-slate-300 bg-white text-slate-800 placeholder-slate-400';
         }
         saveState();
         renderThresholdsAndKPIs();
@@ -1783,7 +1856,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
       });
 
       $('btnApplyMatrixToPreview').addEventListener('click', () => {
-        const pending = getScopedProducts().filter(p => p.newStock !== null && p.newStock !== p.stock);
+        const pending = getScopedProducts().filter(p => p.newStock !== null);
         if (!pending.length) {
           toast('请先在任意仓库的「A组库存」或「B组库存」填入目标数值（留空表示不修改）', 'warning');
           return;
@@ -1801,26 +1874,6 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         syncRuleInputs();
       });
 
-      $('activeWarehouseSelect').addEventListener('change', (e) => {
-        state.activeWarehouseId = e.target.value;
-        renderAll();
-        syncRuleInputs();
-      });
-
-      $('btnResetWhRule').addEventListener('click', () => {
-        if (state.activeWarehouseId !== 'ALL') {
-          delete state.whRules[state.activeWarehouseId];
-          saveState();
-          renderWarehouses();
-          syncRuleInputs();
-          toast('已恢复该仓库跟随全局规则', 'info');
-        }
-      });
-
-      ['ruleAMode', 'ruleAValue', 'ruleBMode', 'ruleBValue'].forEach(id => {
-        $(id).addEventListener('change', persistCurrentRuleInput);
-      });
-
       $('thresholdWeight').addEventListener('input', (e) => {
         state.thresholdWeight = Math.max(0, Number(e.target.value) || 0);
         saveState();
@@ -1834,17 +1887,6 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         renderProductTable();
       });
 
-      $('btnApplyRuleA').addEventListener('click', () => applyRule('A'));
-      $('btnApplyRuleB').addEventListener('click', () => applyRule('B'));
-      $('btnPreviewBoth').addEventListener('click', previewBothRules);
-      $('btnClearPreview').addEventListener('click', () => {
-        state.products.forEach(p => { p.newStock = null; });
-        saveState();
-        renderAll();
-        toast('已清空所有预览变更', 'info');
-      });
-
-      $('btnExecuteSubmit').addEventListener('click', openExecuteModal);
       $('btnCloseExecModal').addEventListener('click', () => { $('confirmExecModal').classList.add('hidden'); $('confirmExecModal').classList.remove('flex'); });
       $('btnCancelExecModal').addEventListener('click', () => { $('confirmExecModal').classList.add('hidden'); $('confirmExecModal').classList.remove('flex'); });
       $('btnConfirmExec').addEventListener('click', runExecuteBatch);
