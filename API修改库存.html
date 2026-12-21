@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>API 在线改库存工作台 v2.6</title>
+  <title>API 在线改库存工作台 v2.7</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -33,7 +33,7 @@
           <div class="min-w-0">
             <div class="flex items-center gap-2 min-w-0">
               <h1 class="text-sm sm:text-base font-bold text-slate-900 truncate">API 在线改库存工作台</h1>
-              <span class="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-700 text-[10px] font-bold font-mono shrink-0">v2.6</span>
+              <span class="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-700 text-[10px] font-bold font-mono shrink-0">v2.7</span>
             </div>
             <p class="text-[11px] text-slate-500 hidden sm:block truncate">先拉取店铺全部在线仓库 · 双条件自动筛选 · 批量修改库存</p>
           </div>
@@ -465,6 +465,25 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
     </div>
   </div>
 
+  <!-- ==================== MODAL: RESYNC CONFIRM ==================== -->
+  <div id="resyncConfirmModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h3 class="text-sm font-bold text-slate-900">确认重新同步商品？</h3>
+        <button type="button" id="btnCloseResyncModal" class="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="p-5 text-xs text-slate-600 space-y-2">
+        <p id="resyncConfirmText">本地已缓存商品数据，刷新页面不会丢失。确定要重新从后台拉取并覆盖现有商品缓存吗？</p>
+      </div>
+      <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2">
+        <button type="button" id="btnCancelResyncModal" class="h-8 px-3.5 rounded-lg border border-slate-200 bg-white text-slate-600 text-xs font-medium">取消（保留本地缓存）</button>
+        <button type="button" id="btnConfirmResync" class="h-8 px-4 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700">确认重新同步</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== MODAL: EXECUTE CONFIRM ==================== -->
   <div id="confirmExecModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
     <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-lg w-full overflow-hidden">
@@ -495,7 +514,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
 
   <script>
     (function () {
-      const APP_VERSION = 'v2.6';
+      const APP_VERSION = 'v2.7';
       const STORAGE_KEY = 'inventory_api_workbench_prod_v1';
 
       const DEFAULT_TEMPLATE = JSON.stringify({
@@ -522,6 +541,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         globalRule: { modeA: 'set', valA: 999, modeB: 'set', valB: 0 },
         whRules: {},
         whMatrixInputs: {},
+        syncMeta: {},
         payloadTemplate: DEFAULT_TEMPLATE,
         stores: [],
         warehouses: [],
@@ -543,6 +563,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
             globalRule: state.globalRule,
             whRules: state.whRules,
             whMatrixInputs: state.whMatrixInputs,
+            syncMeta: state.syncMeta,
             stores: state.stores,
             warehouses: state.warehouses,
             logs: state.logs.slice(0, 30)
@@ -564,6 +585,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
             if (parsed.globalRule) state.globalRule = parsed.globalRule;
             if (parsed.whRules && typeof parsed.whRules === 'object') state.whRules = parsed.whRules;
             if (parsed.whMatrixInputs && typeof parsed.whMatrixInputs === 'object') state.whMatrixInputs = parsed.whMatrixInputs;
+            if (parsed.syncMeta && typeof parsed.syncMeta === 'object') state.syncMeta = parsed.syncMeta;
             state.stores = Array.isArray(parsed.stores) ? parsed.stores.map(st => ({
               ...st,
               clientId: st.clientId || st.id || '',
@@ -581,6 +603,73 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
             }
           }
         } catch (e) { /* ignore */ }
+      }
+
+      // IndexedDB async product cache (supports 100k+ SKUs with zero freeze & persists across refreshes!)
+      const IDB_NAME = 'ozon_workbench_idb_v1';
+      const IDB_STORE = 'products_by_store';
+
+      function openProductDB() {
+        return new Promise((resolve, reject) => {
+          if (!window.indexedDB) return reject(new Error('IndexedDB unavailable'));
+          const req = indexedDB.open(IDB_NAME, 1);
+          req.onupgradeneeded = (ev) => {
+            const db = ev.target.result;
+            if (!db.objectStoreNames.contains(IDB_STORE)) {
+              db.createObjectStore(IDB_STORE, { keyPath: 'storeId' });
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+      }
+
+      async function idbSaveStoreProducts(storeId, items) {
+        try {
+          const db = await openProductDB();
+          await new Promise((resolve, reject) => {
+            const tx = db.transaction(IDB_STORE, 'readwrite');
+            tx.objectStore(IDB_STORE).put({ storeId, items, updatedAt: Date.now() });
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+          });
+          db.close();
+        } catch (e) { /* ignore idb errors */ }
+      }
+
+      async function idbLoadAllProducts() {
+        try {
+          const db = await openProductDB();
+          const records = await new Promise((resolve, reject) => {
+            const tx = db.transaction(IDB_STORE, 'readonly');
+            const req = tx.objectStore(IDB_STORE).getAll();
+            req.onsuccess = () => resolve(req.result || []);
+            req.onerror = () => reject(req.error);
+          });
+          db.close();
+          const all = [];
+          records.forEach(rec => {
+            if (Array.isArray(rec.items)) {
+              rec.items.forEach(it => all.push(it));
+            }
+          });
+          return all;
+        } catch (e) {
+          return [];
+        }
+      }
+
+      async function idbClearAllProducts() {
+        try {
+          const db = await openProductDB();
+          await new Promise((resolve, reject) => {
+            const tx = db.transaction(IDB_STORE, 'readwrite');
+            tx.objectStore(IDB_STORE).clear();
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+          });
+          db.close();
+        } catch (e) {}
       }
 
       // Utility
@@ -765,8 +854,10 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         const uniqArr = Array.from(uniqAll.values());
         const totalAllA = uniqArr.filter(p => getCondition(p) === 'A').length;
         const totalAllB = uniqArr.filter(p => getCondition(p) === 'B').length;
-        $('pullStatusLine1').textContent = `进度：${storeIds.length}/${storeIds.length} 个店核计完成（仅「销售中」+「准备销售」）`;
-        $('pullStatusLine2').textContent = `拉取完成：A ${totalAllA} 个 / B ${totalAllB} 个。下面每个仓填好库存，确认后才写入。`;
+        const syncTimes = storeIds.map(id => state.syncMeta[id]?.time).filter(Boolean);
+        const timeNote = syncTimes.length ? ` · 上次同步：${syncTimes[syncTimes.length - 1]}（本地已持久化，刷新不丢失）` : '';
+        $('pullStatusLine1').textContent = `进度：${storeIds.length}/${storeIds.length} 个店就绪（仅「销售中」+「准备销售」）${timeNote}`;
+        $('pullStatusLine2').textContent = `当前商品：A ${totalAllA} 个 / B ${totalAllB} 个。下面每个仓填好库存，确认后才写入。`;
 
         grid.innerHTML = storeIds.map(storeId => {
           const whs = byStore[storeId];
@@ -1210,6 +1301,14 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
               });
             });
 
+            const storeProdsArr = state.products.filter(p => p.storeId === s.id);
+            await idbSaveStoreProducts(s.id, storeProdsArr);
+            state.syncMeta[s.id] = {
+              time: new Date().toLocaleString('zh-CN', { hour12: false }),
+              count: storeProdsArr.length,
+              inSale: inSaleList.length,
+              toSupply: toSupplyList.length
+            };
             pulledProdCount += uniqueList.length;
             s.status = '同步完成';
             addLog(
@@ -1354,14 +1453,15 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
           $('execProgressLabel').textContent = `${label} · ${done}/${totalItems}（${speed} 条/秒，剩余约 ${eta} 秒）`;
         };
 
-        async function postWithRetry(store, path, body, retries = 2) {
+        async function postWithRetry(store, path, body, retries = 3) {
           for (let a = 0; a <= retries; a++) {
             try {
               return await ozonPost(store, path, body);
             } catch (err) {
-              const is429 = err.detail && err.detail.status === 429;
-              if (is429 && a < retries) {
-                await new Promise(r => setTimeout(r, 500 * (a + 1)));
+              const status = err.detail && err.detail.status;
+              const retryable = status === 429 || (status >= 500 && status <= 504) || !status;
+              if (retryable && a < retries) {
+                await new Promise(r => setTimeout(r, 600 * (a + 1)));
                 continue;
               }
               throw err;
@@ -1393,7 +1493,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
                 results.forEach(r => {
                   if (r && r.updated === false) {
                     fail++; task.st.fail++;
-                    if (task.st.errors.length < 5) task.st.errors.push({ sku: r.offer_id, errors: r.errors });
+                    if (task.st.errors.length < 20) task.st.errors.push({ sku: r.offer_id, errors: r.errors });
                   } else {
                     ok++; task.st.ok++;
                   }
@@ -1403,7 +1503,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
               }
             } catch (err) {
               fail += task.chunk.length; task.st.fail += task.chunk.length;
-              if (task.st.errors.length < 5) task.st.errors.push({ batch: `${task.idx + 1}-${task.idx + task.chunk.length}`, error: err.message, detail: err.detail });
+              if (task.st.errors.length < 20) task.st.errors.push({ batch: `${task.idx + 1}-${task.idx + task.chunk.length}`, error: err.message, detail: err.detail });
             }
             done += task.chunk.length;
             updateProgressUI(`并发 ${CONCURRENCY}x 同步中 [${task.st.whName}·${task.st.entry.group}组]`);
@@ -1421,7 +1521,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
             '分仓改库存',
             `${st.whName} ${st.entry.group}组 → ${st.entry.stock}`,
             st.fail === 0 ? 'success' : (st.ok > 0 ? 'warning' : 'error'),
-            `成功 ${st.ok} 条，失败 ${st.fail} 条（6 路并发，100 条/批）`,
+            `成功 ${st.ok} 条，失败 ${st.fail} 条（6 路并发，100 条/批${st.fail > 0 ? '，展开下方快照查看具体失败 SKU 与原因' : ''}）`,
             { request: st.sampleReq, errors: st.errors }
           );
         });
@@ -1824,7 +1924,34 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         state.activeStoreId = e.target.value;
         renderAll();
       });
-      $('btnPullWarehouses').addEventListener('click', pullOnlineWarehouses);
+      $('btnPullWarehouses').addEventListener('click', () => {
+        const targetStores = state.activeStoreId === 'ALL'
+          ? state.stores.filter(s => s.enabled)
+          : state.stores.filter(s => s.id === state.activeStoreId && s.enabled);
+        if (!targetStores.length) {
+          toast('请先添加并启用至少一个店铺 API', 'warning');
+          return;
+        }
+        const cachedCount = state.products.filter(p => targetStores.some(s => s.id === p.storeId)).length;
+        if (cachedCount > 0) {
+          $('resyncConfirmText').textContent = `当前所选店铺本地已缓存 ${cachedCount} 款商品（刷新页面不会丢失，无需重复拉取）。确定要重新从后台拉取并覆盖缓存吗？`;
+          $('resyncConfirmModal').classList.remove('hidden');
+          $('resyncConfirmModal').classList.add('flex');
+          return;
+        }
+        pullOnlineWarehouses();
+      });
+
+      const closeResync = () => {
+        $('resyncConfirmModal').classList.add('hidden');
+        $('resyncConfirmModal').classList.remove('flex');
+      };
+      $('btnCloseResyncModal').addEventListener('click', closeResync);
+      $('btnCancelResyncModal').addEventListener('click', closeResync);
+      $('btnConfirmResync').addEventListener('click', () => {
+        closeResync();
+        pullOnlineWarehouses();
+      });
       $('btnSelectAllWarehouses').addEventListener('click', () => {
         const list = getScopedWarehouses();
         const allSelected = list.every(w => w.selected);
@@ -2003,6 +2130,8 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         state.warehouses = [];
         state.products = [];
         state.whMatrixInputs = {};
+        state.syncMeta = {};
+        idbClearAllProducts();
         state.selectedIds.clear();
         state.logs = [];
         state.activeStoreId = 'ALL';
@@ -2017,6 +2146,16 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
       $('thresholdWeight').value = state.thresholdWeight;
       $('thresholdPrice').value = state.thresholdPrice;
       renderAll();
+      idbLoadAllProducts().then(cached => {
+        if (cached && cached.length) {
+          const validStoreIds = new Set(state.stores.map(s => s.id));
+          state.products = cached.filter(p => validStoreIds.has(p.storeId));
+          if (state.products.length) {
+            renderAll();
+            toast(`已自动恢复本地缓存的 ${state.products.length} 款商品（无需重复同步）`, 'success');
+          }
+        }
+      });
     })();
   </script>
 </body>
