@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>API 在线改库存工作台</title>
+  <title>API 在线改库存工作台 v2.1</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -31,7 +31,10 @@
             <i data-lucide="boxes" class="w-4 h-4"></i>
           </div>
           <div class="min-w-0">
-            <h1 class="text-sm sm:text-base font-bold text-slate-900 truncate">API 在线改库存工作台</h1>
+            <div class="flex items-center gap-2 min-w-0">
+              <h1 class="text-sm sm:text-base font-bold text-slate-900 truncate">API 在线改库存工作台</h1>
+              <span class="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-700 text-[10px] font-bold font-mono shrink-0">v2.1</span>
+            </div>
             <p class="text-[11px] text-slate-500 hidden sm:block truncate">先拉取店铺全部在线仓库 · 双条件自动筛选 · 批量修改库存</p>
           </div>
         </div>
@@ -457,7 +460,7 @@
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label class="block font-medium text-slate-600 mb-1">拉取仓库路径 (POST)</label>
-                  <input id="apiWarehousePath" type="text" value="/v1/warehouse/list" class="w-full h-8 px-2.5 rounded-lg border border-slate-300 bg-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500/30" />
+                  <input id="apiWarehousePath" type="text" value="/v2/warehouse/list" class="w-full h-8 px-2.5 rounded-lg border border-slate-300 bg-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500/30" />
                 </div>
                 <div>
                   <label class="block font-medium text-slate-600 mb-1">改库存路径 (POST)</label>
@@ -567,6 +570,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
 
   <script>
     (function () {
+      const APP_VERSION = 'v2.1';
       const STORAGE_KEY = 'inventory_api_workbench_prod_v1';
 
       const DEFAULT_TEMPLATE = JSON.stringify({
@@ -636,7 +640,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
               clientId: st.clientId || st.id || '',
               apiKey: st.apiKey || st.token || '',
               baseUrl: st.baseUrl || 'https://api-seller.ozon.ru',
-              warehousePath: (!st.warehousePath || st.warehousePath === '/v1/warehouses/online') ? '/v1/warehouse/list' : st.warehousePath,
+              warehousePath: (!st.warehousePath || st.warehousePath === '/v1/warehouses/online' || st.warehousePath === '/v1/warehouse/list') ? '/v2/warehouse/list' : st.warehousePath,
               updatePath: (!st.updatePath || st.updatePath === '/v1/inventory/update') ? '/v2/products/stocks' : st.updatePath,
               method: 'POST'
             })) : [];
@@ -1057,7 +1061,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         for (const s of targetStores) {
           try {
             const base = (s.baseUrl || 'https://api-seller.ozon.ru').replace(/\/$/, '');
-            const url = base + (s.warehousePath || '/v1/warehouse/list');
+            const url = base + (s.warehousePath || '/v2/warehouse/list');
             const headers = {
               'Content-Type': 'application/json',
               'Client-Id': String(s.clientId || s.id || ''),
@@ -1071,7 +1075,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
               throw e;
             }
             const data = await resp.json();
-            const whList = Array.isArray(data) ? data : (data.result || data.warehouses || data.data || []);
+            const whList = Array.isArray(data) ? data : (data.warehouses || data.result || data.data || []);
             whList.forEach(w => {
               const id = String(w.warehouse_id ?? w.id ?? w.code ?? '');
               if (!id) return;
@@ -1089,12 +1093,12 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
               if (isOnline) pulledCount++;
             });
             s.status = '连接正常';
-            addLog('拉取仓库', `${s.name} 拉取成功`, 'success', `共识别 ${whList.length} 个仓库`, { url, count: whList.length });
+            addLog('拉取仓库', `${s.name} 拉取成功`, 'success', `共识别 ${whList.length} 个仓库（${url}）`, { url, count: whList.length, sample: whList.slice(0, 3) });
           } catch (err) {
             failCount++;
             s.status = '请求异常';
             const base = (s.baseUrl || 'https://api-seller.ozon.ru').replace(/\/$/, '');
-            const reqUrl = base + (s.warehousePath || '/v1/warehouse/list');
+            const reqUrl = base + (s.warehousePath || '/v2/warehouse/list');
             addLog('拉取仓库', `${s.name} 拉取失败`, 'error', `请求失败：${err.message}（${reqUrl}）`, err.detail || { url: reqUrl, error: err.message });
           }
         }
@@ -1393,13 +1397,13 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
             $('apiClientId').value = s.clientId || s.id || '';
             $('apiKeyInput').value = s.apiKey || s.token || '';
             $('apiBaseUrl').value = s.baseUrl || 'https://api-seller.ozon.ru';
-            $('apiWarehousePath').value = s.warehousePath || '/v1/warehouse/list';
+            $('apiWarehousePath').value = s.warehousePath || '/v2/warehouse/list';
             $('apiUpdatePath').value = s.updatePath || '/v2/products/stocks';
           }
         } else {
           $('singleApiForm').reset();
           $('apiBaseUrl').value = 'https://api-seller.ozon.ru';
-          $('apiWarehousePath').value = '/v1/warehouse/list';
+          $('apiWarehousePath').value = '/v2/warehouse/list';
           $('apiUpdatePath').value = '/v2/products/stocks';
           renderBatchApiPreview();
         }
@@ -1438,7 +1442,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
             apiKey,
             token: apiKey,
             baseUrl: $('apiBaseUrl').value.trim() || 'https://api-seller.ozon.ru',
-            warehousePath: $('apiWarehousePath').value.trim() || '/v1/warehouse/list',
+            warehousePath: $('apiWarehousePath').value.trim() || '/v2/warehouse/list',
             updatePath: $('apiUpdatePath').value.trim() || '/v2/products/stocks',
             method: 'POST',
             enabled: true,
@@ -1466,7 +1470,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
               apiKey: r.apiKey,
               token: r.apiKey,
               baseUrl: r.baseUrl || 'https://api-seller.ozon.ru',
-              warehousePath: '/v1/warehouse/list',
+              warehousePath: '/v2/warehouse/list',
               updatePath: '/v2/products/stocks',
               method: 'POST',
               enabled: true,
@@ -1620,7 +1624,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
                 apiKey: String(item.apiKey || item.token || ''),
                 token: String(item.apiKey || item.token || ''),
                 baseUrl: item.baseUrl || 'https://api-seller.ozon.ru',
-                warehousePath: item.warehousePath || '/v1/warehouse/list',
+                warehousePath: item.warehousePath || '/v2/warehouse/list',
                 updatePath: item.updatePath || '/v2/products/stocks',
                 method: 'POST',
                 enabled: item.enabled !== false,
