@@ -6,6 +6,7 @@
   <title>API 在线改库存工作台</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
     body {
@@ -344,10 +345,15 @@
         <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
           <div class="px-4 sm:px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h2 class="text-sm font-bold text-slate-900">店铺 API 接口配置</h2>
-              <p class="text-[11px] text-slate-500 mt-0.5">支持单独添加或批量粘贴 CSV / JSON 导入多家店铺 API；凭据仅保存在当前浏览器本地</p>
+              <h2 class="text-sm font-bold text-slate-900">Lotmi / Ozon 店铺 API 管理</h2>
+              <p class="text-[11px] text-slate-500 mt-0.5">按「店铺名 / Client ID / API密钥」管理，支持表格上传（.xlsx/.csv）与直接复制粘贴；凭据仅保存在本地浏览器</p>
             </div>
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" id="btnExportApis" class="h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-slate-600 text-xs font-medium hover:bg-slate-50 transition">导出备份</button>
+              <label class="h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-slate-600 text-xs font-medium hover:bg-slate-50 transition flex items-center cursor-pointer">
+                导入备份
+                <input id="inputImportApis" type="file" accept=".json" class="hidden" />
+              </label>
               <button type="button" id="btnOpenSingleApi" class="h-8 px-3 rounded-lg bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700 transition flex items-center gap-1.5">
                 <i data-lucide="plus" class="w-3.5 h-3.5"></i> 单独添加
               </button>
@@ -361,11 +367,11 @@
             <table class="w-full text-left border-collapse text-xs">
               <thead>
                 <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-500">
-                  <th class="px-4 py-2.5">启用</th>
-                  <th class="px-3 py-2.5">店铺名称 / 标识</th>
-                  <th class="px-3 py-2.5">API Base URL</th>
-                  <th class="px-3 py-2.5">仓库 / 改库存路径</th>
-                  <th class="px-3 py-2.5">认证 Token</th>
+                  <th class="px-4 py-2.5 w-12">启用</th>
+                  <th class="px-3 py-2.5">店铺名</th>
+                  <th class="px-3 py-2.5">Client ID</th>
+                  <th class="px-3 py-2.5">API密钥</th>
+                  <th class="px-3 py-2.5">API 网关</th>
                   <th class="px-3 py-2.5">状态</th>
                   <th class="px-4 py-2.5 text-right">操作</th>
                 </tr>
@@ -428,59 +434,68 @@
           <input type="hidden" id="apiEditId" />
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label class="block font-medium text-slate-700 mb-1">店铺名称 <span class="text-rose-500">*</span></label>
-              <input id="apiStoreName" type="text" required placeholder="例如：北美精品主店" class="w-full h-9 px-3 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+              <label class="block font-medium text-slate-700 mb-1">店铺名 <span class="text-rose-500">*</span></label>
+              <input id="apiStoreName" type="text" required placeholder="例如：OZ-SHOP1" class="w-full h-9 px-3 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
             </div>
             <div>
-              <label class="block font-medium text-slate-700 mb-1">店铺编号 / ID</label>
-              <input id="apiStoreCode" type="text" placeholder="例如：SHOP-US-01（留空自动生成）" class="w-full h-9 px-3 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+              <label class="block font-medium text-slate-700 mb-1">Client ID <span class="text-rose-500">*</span></label>
+              <input id="apiClientId" type="text" required placeholder="纯数字 Client ID" class="w-full h-9 px-3 rounded-lg border border-slate-300 font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
             </div>
           </div>
           <div>
-            <label class="block font-medium text-slate-700 mb-1">API Base URL <span class="text-rose-500">*</span></label>
-            <input id="apiBaseUrl" type="url" required placeholder="https://api.example.com" class="w-full h-9 px-3 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+            <label class="block font-medium text-slate-700 mb-1">API密钥 <span class="text-rose-500">*</span></label>
+            <input id="apiKeyInput" type="text" required placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" class="w-full h-9 px-3 rounded-lg border border-slate-300 font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label class="block font-medium text-slate-700 mb-1">拉取仓库路径</label>
-              <input id="apiWarehousePath" type="text" value="/v1/warehouses/online" class="w-full h-9 px-3 rounded-lg border border-slate-300 font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500/30" />
+
+          <details class="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+            <summary class="cursor-pointer font-medium text-slate-600 select-none">高级接口设置（默认已适配 Ozon / Lotmi Seller API）</summary>
+            <div class="mt-3 space-y-2.5">
+              <div>
+                <label class="block font-medium text-slate-600 mb-1">API Base URL（默认官方网关，如有代理可修改）</label>
+                <input id="apiBaseUrl" type="url" value="https://api-seller.ozon.ru" class="w-full h-8 px-2.5 rounded-lg border border-slate-300 bg-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500/30" />
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label class="block font-medium text-slate-600 mb-1">拉取仓库路径 (POST)</label>
+                  <input id="apiWarehousePath" type="text" value="/v1/warehouse/list" class="w-full h-8 px-2.5 rounded-lg border border-slate-300 bg-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500/30" />
+                </div>
+                <div>
+                  <label class="block font-medium text-slate-600 mb-1">改库存路径 (POST)</label>
+                  <input id="apiUpdatePath" type="text" value="/v2/products/stocks" class="w-full h-8 px-2.5 rounded-lg border border-slate-300 bg-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500/30" />
+                </div>
+              </div>
             </div>
-            <div>
-              <label class="block font-medium text-slate-700 mb-1">改库存路径</label>
-              <input id="apiUpdatePath" type="text" value="/v1/inventory/update" class="w-full h-9 px-3 rounded-lg border border-slate-300 font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500/30" />
-            </div>
-            <div>
-              <label class="block font-medium text-slate-700 mb-1">请求方法</label>
-              <select id="apiMethod" class="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30">
-                <option value="POST">POST</option>
-                <option value="PUT">PUT</option>
-                <option value="PATCH">PATCH</option>
-              </select>
-            </div>
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label class="block font-medium text-slate-700 mb-1">认证 Header 名</label>
-              <input id="apiAuthHeader" type="text" value="Authorization" class="w-full h-9 px-3 rounded-lg border border-slate-300 font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500/30" />
-            </div>
-            <div>
-              <label class="block font-medium text-slate-700 mb-1">Token / API Key</label>
-              <input id="apiToken" type="text" placeholder="Bearer sk-xxxxxxxx" class="w-full h-9 px-3 rounded-lg border border-slate-300 font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500/30" />
-            </div>
-          </div>
+          </details>
         </form>
 
         <!-- Batch Form -->
         <div id="batchApiPanel" class="hidden space-y-3 text-xs">
-          <div class="bg-slate-50 border border-slate-200 rounded-lg p-3 text-slate-600 space-y-1">
-            <div class="font-semibold text-slate-800">支持两种批量粘贴格式（自动识别）：</div>
-            <p>1. <strong>CSV / 每行一条</strong>：<code class="bg-white px-1 rounded border border-slate-200">店铺名称, BaseURL, Token, 拉取仓库路径(可选), 改库存路径(可选)</code></p>
-            <p>2. <strong>JSON 数组</strong>：<code class="bg-white px-1 rounded border border-slate-200">[{"name":"店铺A","baseUrl":"https://...","token":"Bearer ..."}]</code></p>
+          <div class="bg-indigo-50/60 border border-indigo-200/80 rounded-xl p-3 text-slate-700 space-y-1.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-semibold text-indigo-950">严格按你的表格 3 列表头导入：</span>
+              <span class="font-mono text-[11px] bg-white px-2 py-0.5 rounded border border-indigo-200 text-indigo-800">店铺名 &nbsp;|&nbsp; Client ID &nbsp;|&nbsp; API密钥</span>
+            </div>
+            <p class="text-[11px] text-slate-600">直接从 Excel / WPS 选中 3 列复制粘贴到下方，或直接上传 <strong>.xlsx / .xls / .csv</strong> 文件（自动识别并跳过表头行，按 Client ID 去重更新）。</p>
           </div>
-          <textarea id="batchApiInput" rows="7" placeholder="示例：
-欧洲站点-德仓, https://erp-eu.example.com, Bearer eu_tok_123456
-日本乐天店, https://erp-jp.example.com, Bearer jp_tok_654321, /api/warehouses, /api/stock/batch" class="w-full font-mono text-xs p-3 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"></textarea>
-          <div id="batchApiPreview" class="text-[11px] text-slate-500"></div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <label id="apiFileDropLabel" class="flex-1 min-w-[200px] h-16 border-2 border-dashed border-slate-300 rounded-xl bg-slate-50 hover:bg-indigo-50/50 hover:border-indigo-400 transition flex items-center justify-center gap-2 cursor-pointer px-4">
+              <i data-lucide="file-spreadsheet" class="w-5 h-5 text-indigo-600"></i>
+              <span class="text-xs font-medium text-slate-700">点击上传 Excel / CSV 表格（.xlsx / .xls / .csv）</span>
+              <input id="batchApiFileInput" type="file" accept=".xlsx,.xls,.csv,.txt" class="hidden" />
+            </label>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="font-medium text-slate-700">或直接粘贴表格内容（制表符 / 逗号分隔均可）</label>
+              <button type="button" id="btnClearBatchText" class="text-[11px] text-slate-400 hover:text-slate-600">清空</button>
+            </div>
+            <textarea id="batchApiInput" rows="6" placeholder="可直接粘贴包含表头的内容，例如：
+店铺名&#9;Client ID&#9;API密钥
+OZ-SHOP1&#9;1234567&#9;xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" class="w-full font-mono text-xs p-3 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"></textarea>
+          </div>
+          <div id="batchApiPreview" class="text-[11px] text-slate-600"></div>
         </div>
       </div>
 
@@ -555,11 +570,13 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
       const STORAGE_KEY = 'inventory_api_workbench_prod_v1';
 
       const DEFAULT_TEMPLATE = JSON.stringify({
-        store_id: "{{store_id}}",
-        warehouse_id: "{{warehouse_id}}",
-        sku: "{{sku}}",
-        old_stock: "{{old_stock}}",
-        stock: "{{new_stock}}"
+        stocks: [
+          {
+            offer_id: "{{sku}}",
+            stock: "{{new_stock}}",
+            warehouse_id: "{{warehouse_id}}"
+          }
+        ]
       }, null, 2);
 
       let state = {
@@ -941,25 +958,23 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         const tbody = $('apiTableBody');
         $('payloadTemplateInput').value = state.payloadTemplate;
         if (!state.stores.length) {
-          tbody.innerHTML = `<tr><td colspan="7" class="px-4 py-8 text-center text-xs text-slate-400">暂无店铺 API，请点击右上角「单独添加」或「批量添加」。</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="7" class="px-4 py-8 text-center text-xs text-slate-400">暂无店铺 API，请点击右上角「单独添加」或「批量添加（表格上传 / 复制粘贴）」。</td></tr>`;
           return;
         }
-        tbody.innerHTML = state.stores.map(s => `
+        tbody.innerHTML = state.stores.map(s => {
+          const cid = s.clientId || s.id || '';
+          const key = s.apiKey || s.token || '';
+          const maskedKey = key ? (key.length > 10 ? key.slice(0, 6) + '••••••' + key.slice(-4) : '••••••') : '—';
+          return `
           <tr class="hover:bg-slate-50/70">
             <td class="px-4 py-3">
               <input type="checkbox" data-toggle-store="${escapeHtml(s.id)}" ${s.enabled ? 'checked' : ''} class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
             </td>
-            <td class="px-3 py-3">
-              <div class="font-semibold text-slate-900">${escapeHtml(s.name)}</div>
-              <div class="text-[11px] font-mono text-slate-400">${escapeHtml(s.id)}</div>
-            </td>
-            <td class="px-3 py-3 font-mono text-[11px] text-slate-600">${escapeHtml(s.baseUrl)}</td>
-            <td class="px-3 py-3 font-mono text-[11px] text-slate-500">
-              <div>仓: ${escapeHtml(s.warehousePath || '/v1/warehouses/online')}</div>
-              <div>改: ${escapeHtml(s.method || 'POST')} ${escapeHtml(s.updatePath || '/v1/inventory/update')}</div>
-            </td>
-            <td class="px-3 py-3 font-mono text-[11px] text-slate-500">${s.token ? escapeHtml(s.token.slice(0, 14)) + '…' : '—'}</td>
-            <td class="px-3 py-3">
+            <td class="px-3 py-3 font-semibold text-slate-900 whitespace-nowrap">${escapeHtml(s.name)}</td>
+            <td class="px-3 py-3 font-mono text-xs text-slate-700 whitespace-nowrap">${escapeHtml(cid)}</td>
+            <td class="px-3 py-3 font-mono text-[11px] text-slate-500 whitespace-nowrap" title="${escapeHtml(maskedKey)}">${escapeHtml(maskedKey)}</td>
+            <td class="px-3 py-3 font-mono text-[11px] text-slate-400 truncate max-w-[170px]">${escapeHtml(s.baseUrl || 'https://api-seller.ozon.ru')}</td>
+            <td class="px-3 py-3 whitespace-nowrap">
               <span class="px-2 py-0.5 rounded-full text-[10px] font-medium ${s.enabled ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}">
                 ${escapeHtml(s.enabled ? (s.status || '已就绪') : '已停用')}
               </span>
@@ -969,7 +984,8 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
               <button type="button" data-del-store="${escapeHtml(s.id)}" class="px-2 py-1 rounded-md border border-rose-200 text-rose-600 hover:bg-rose-50">删除</button>
             </td>
           </tr>
-        `).join('');
+        `;
+        }).join('');
       }
 
       function renderLogs() {
@@ -1032,28 +1048,35 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
 
         for (const s of targetStores) {
           try {
-            const url = s.baseUrl.replace(/\/$/, '') + (s.warehousePath || '/v1/warehouses/online');
-            const headers = { 'Content-Type': 'application/json' };
-            if (s.authHeader && s.token) headers[s.authHeader] = s.token;
-            const resp = await fetch(url, { method: 'GET', headers });
+            const base = (s.baseUrl || 'https://api-seller.ozon.ru').replace(/\/$/, '');
+            const url = base + (s.warehousePath || '/v1/warehouse/list');
+            const headers = {
+              'Content-Type': 'application/json',
+              'Client-Id': String(s.clientId || s.id || ''),
+              'Api-Key': String(s.apiKey || s.token || '')
+            };
+            const resp = await fetch(url, { method: 'POST', headers, body: '{}' });
             if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
             const data = await resp.json();
-            const whList = Array.isArray(data) ? data : (data.warehouses || data.data || []);
+            const whList = Array.isArray(data) ? data : (data.result || data.warehouses || data.data || []);
             whList.forEach(w => {
-              const id = String(w.id || w.warehouse_id || w.code);
+              const id = String(w.warehouse_id ?? w.id ?? w.code ?? '');
               if (!id) return;
+              const isOnline = w.status ? !['disabled', 'blocked', 'archived'].includes(String(w.status).toLowerCase()) : true;
               const exist = state.warehouses.find(x => x.id === id && x.storeId === s.id);
+              const region = w.is_rfbs ? 'rFBS' : (w.is_karantin ? '暂停' : (w.region || '在线仓'));
               if (exist) {
                 exist.name = w.name || exist.name;
-                exist.online = true;
-                exist.selected = true;
+                exist.region = region;
+                exist.online = isOnline;
+                exist.selected = isOnline;
               } else {
-                state.warehouses.push({ id, storeId: s.id, name: w.name || id, region: w.region || '在线仓', online: true, selected: true });
+                state.warehouses.push({ id, storeId: s.id, name: w.name || id, region, online: isOnline, selected: isOnline });
               }
-              pulledCount++;
+              if (isOnline) pulledCount++;
             });
             s.status = '连接正常';
-            addLog('拉取仓库', `${s.name} 拉取成功`, 'success', `共获取 ${whList.length} 个在线仓库`, { url, count: whList.length });
+            addLog('拉取仓库', `${s.name} 拉取成功`, 'success', `共识别 ${whList.length} 个仓库`, { url, count: whList.length });
           } catch (err) {
             failCount++;
             s.status = '请求异常';
@@ -1176,10 +1199,13 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
 
             if (store) {
               try {
-                const url = store.baseUrl.replace(/\/$/, '') + (store.updatePath || '/v1/inventory/update');
-                const headers = { 'Content-Type': 'application/json' };
-                if (store.authHeader && store.token) headers[store.authHeader] = store.token;
-                const resp = await fetch(url, { method: store.method || 'POST', headers, body: bodyStr });
+                const url = (store.baseUrl || 'https://api-seller.ozon.ru').replace(/\/$/, '') + (store.updatePath || '/v2/products/stocks');
+                const headers = {
+                  'Content-Type': 'application/json',
+                  'Client-Id': String(store.clientId || store.id || ''),
+                  'Api-Key': String(store.apiKey || store.token || '')
+                };
+                const resp = await fetch(url, { method: 'POST', headers, body: bodyStr });
                 if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
                 item.stock = item.newStock;
                 item.newStock = null;
@@ -1215,11 +1241,122 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         }, 300);
       }
 
-      // API Modal helpers
+      // API Modal helpers (Lotmi / Ozon: 店铺名 | Client ID | API密钥)
+      let parsedBatchRows = [];
+
+      function parseBatchApiRows(rawText) {
+        const rows = [];
+        const text = (rawText || '').trim();
+        if (!text) return rows;
+
+        if (text.startsWith('[')) {
+          try {
+            const arr = JSON.parse(text);
+            arr.forEach(o => {
+              const name = String(o['店铺名'] || o.name || o.store_name || '').trim();
+              const clientId = String(o['Client ID'] || o.clientId || o.client_id || o.id || '').trim();
+              const apiKey = String(o['API密钥'] || o.apiKey || o.api_key || o.token || '').trim();
+              if (name && clientId && apiKey) {
+                rows.push({
+                  name,
+                  clientId,
+                  apiKey,
+                  baseUrl: String(o.baseUrl || 'https://api-seller.ozon.ru').trim()
+                });
+              }
+            });
+            return rows;
+          } catch (e) {
+            return [];
+          }
+        }
+
+        const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+        lines.forEach(line => {
+          const cols = line.includes('\t')
+            ? line.split('\t').map(x => x.trim())
+            : line.split(/[,，]+/).map(x => x.trim());
+          if (cols.length < 3) return;
+          const [name, clientId, apiKey] = cols;
+          // Skip header row automatically
+          if (/店铺名|store/i.test(name) && /client/i.test(clientId)) return;
+          if (!name || !clientId || !apiKey) return;
+          rows.push({
+            name,
+            clientId,
+            apiKey,
+            baseUrl: 'https://api-seller.ozon.ru'
+          });
+        });
+        return rows;
+      }
+
+      function renderBatchApiPreview() {
+        parsedBatchRows = parseBatchApiRows($('batchApiInput').value);
+        const box = $('batchApiPreview');
+        if (!$('batchApiInput').value.trim()) {
+          box.innerHTML = '';
+          return;
+        }
+        if (!parsedBatchRows.length) {
+          box.innerHTML = `<span class="text-amber-600">未识别到有效记录，请确认每行包含 3 列：店铺名、Client ID、API密钥。</span>`;
+          return;
+        }
+        const preview = parsedBatchRows.slice(0, 5).map(r => {
+          const mask = r.apiKey.length > 10 ? r.apiKey.slice(0, 6) + '••••' + r.apiKey.slice(-4) : '••••';
+          return `<tr class="border-t border-slate-100"><td class="py-1 pr-2 font-medium text-slate-800">${escapeHtml(r.name)}</td><td class="py-1 pr-2 font-mono text-slate-600">${escapeHtml(r.clientId)}</td><td class="py-1 font-mono text-slate-400">${escapeHtml(mask)}</td></tr>`;
+        }).join('');
+        box.innerHTML = `
+          <div class="rounded-lg border border-emerald-200 bg-emerald-50/50 p-2.5 space-y-1.5">
+            <div class="font-semibold text-emerald-800">已识别 ${parsedBatchRows.length} 家店铺 API${parsedBatchRows.length > 5 ? '（下方预览前 5 条）' : ''}：</div>
+            <table class="w-full text-[11px]">
+              <thead><tr class="text-slate-500 text-left"><th class="pr-2">店铺名</th><th class="pr-2">Client ID</th><th>API密钥</th></tr></thead>
+              <tbody>${preview}</tbody>
+            </table>
+          </div>
+        `;
+      }
+
+      function handleBatchApiFile(file) {
+        if (!file) return;
+        const name = file.name.toLowerCase();
+        if (name.endsWith('.xlsx') || name.endsWith('.xls')) {
+          if (typeof XLSX === 'undefined') {
+            toast('表格解析组件未加载，请直接从 Excel 复制粘贴 3 列内容', 'warning');
+            return;
+          }
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            try {
+              const wb = XLSX.read(ev.target.result, { type: 'array' });
+              const sheet = wb.Sheets[wb.SheetNames[0]];
+              const aoa = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+              const lines = aoa
+                .filter(row => row && row.length >= 3 && String(row[0]).trim() !== '')
+                .map(row => `${String(row[0]).trim()}\t${String(row[1]).trim()}\t${String(row[2]).trim()}`);
+              $('batchApiInput').value = lines.join('\n');
+              renderBatchApiPreview();
+              toast(`已从表格读取 ${parsedBatchRows.length} 条店铺 API`, 'success');
+            } catch (e) {
+              toast('Excel 读取失败：请检查文件格式', 'error');
+            }
+          };
+          reader.readAsArrayBuffer(file);
+        } else {
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            $('batchApiInput').value = String(ev.target.result || '');
+            renderBatchApiPreview();
+            toast(`已读取文件，识别到 ${parsedBatchRows.length} 条店铺 API`, 'success');
+          };
+          reader.readAsText(file, 'utf-8');
+        }
+      }
+
       function openApiModal(mode = 'single', editId = null) {
         currentApiModalTab = mode;
         $('apiEditId').value = editId || '';
-        $('apiModalTitle').textContent = editId ? '编辑店铺 API' : '添加店铺 API';
+        $('apiModalTitle').textContent = editId ? '编辑店铺 API' : '添加 Lotmi / Ozon 店铺 API';
         $('apiModalTabs').classList.toggle('hidden', !!editId);
 
         document.querySelectorAll('.api-modal-tab').forEach(b => {
@@ -1234,20 +1371,19 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         if (editId) {
           const s = state.stores.find(x => x.id === editId);
           if (s) {
-            $('apiStoreName').value = s.name;
-            $('apiStoreCode').value = s.id;
-            $('apiBaseUrl').value = s.baseUrl;
-            $('apiWarehousePath').value = s.warehousePath || '/v1/warehouses/online';
-            $('apiUpdatePath').value = s.updatePath || '/v1/inventory/update';
-            $('apiMethod').value = s.method || 'POST';
-            $('apiAuthHeader').value = s.authHeader || 'Authorization';
-            $('apiToken').value = s.token || '';
+            $('apiStoreName').value = s.name || '';
+            $('apiClientId').value = s.clientId || s.id || '';
+            $('apiKeyInput').value = s.apiKey || s.token || '';
+            $('apiBaseUrl').value = s.baseUrl || 'https://api-seller.ozon.ru';
+            $('apiWarehousePath').value = s.warehousePath || '/v1/warehouse/list';
+            $('apiUpdatePath').value = s.updatePath || '/v2/products/stocks';
           }
         } else {
           $('singleApiForm').reset();
-          $('apiWarehousePath').value = '/v1/warehouses/online';
-          $('apiUpdatePath').value = '/v1/inventory/update';
-          $('apiAuthHeader').value = 'Authorization';
+          $('apiBaseUrl').value = 'https://api-seller.ozon.ru';
+          $('apiWarehousePath').value = '/v1/warehouse/list';
+          $('apiUpdatePath').value = '/v2/products/stocks';
+          renderBatchApiPreview();
         }
         $('apiModal').classList.remove('hidden');
         $('apiModal').classList.add('flex');
@@ -1258,91 +1394,72 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         $('apiModal').classList.remove('flex');
       }
 
+      function upsertStore(rec) {
+        const idx = state.stores.findIndex(x => (x.clientId || x.id) === rec.clientId);
+        if (idx >= 0) {
+          state.stores[idx] = { ...state.stores[idx], ...rec, id: state.stores[idx].id };
+          return 'updated';
+        }
+        state.stores.push({ ...rec, id: rec.clientId });
+        return 'added';
+      }
+
       function saveApiFromModal() {
         if (currentApiModalTab === 'single') {
           const name = $('apiStoreName').value.trim();
-          const baseUrl = $('apiBaseUrl').value.trim();
-          if (!name || !baseUrl) {
-            toast('请填写店铺名称和 API Base URL', 'warning');
+          const clientId = $('apiClientId').value.trim();
+          const apiKey = $('apiKeyInput').value.trim();
+          if (!name || !clientId || !apiKey) {
+            toast('请填写完整的 店铺名、Client ID 和 API密钥', 'warning');
             return;
           }
           const editId = $('apiEditId').value;
           const record = {
-            id: $('apiStoreCode').value.trim() || editId || ('SHOP-' + Date.now().toString(36).toUpperCase().slice(-5)),
             name,
-            baseUrl,
-            warehousePath: $('apiWarehousePath').value.trim() || '/v1/warehouses/online',
-            updatePath: $('apiUpdatePath').value.trim() || '/v1/inventory/update',
-            method: $('apiMethod').value || 'POST',
-            authHeader: $('apiAuthHeader').value.trim() || 'Authorization',
-            token: $('apiToken').value.trim(),
+            clientId,
+            apiKey,
+            token: apiKey,
+            baseUrl: $('apiBaseUrl').value.trim() || 'https://api-seller.ozon.ru',
+            warehousePath: $('apiWarehousePath').value.trim() || '/v1/warehouse/list',
+            updatePath: $('apiUpdatePath').value.trim() || '/v2/products/stocks',
+            method: 'POST',
             enabled: true,
             status: '已就绪'
           };
           if (editId) {
             const idx = state.stores.findIndex(x => x.id === editId);
-            if (idx >= 0) state.stores[idx] = { ...state.stores[idx], ...record, id: editId };
+            if (idx >= 0) state.stores[idx] = { ...state.stores[idx], ...record, id: clientId };
             toast(`已更新店铺 API：${name}`, 'success');
           } else {
-            state.stores.push(record);
-            toast(`已添加店铺 API：${name}`, 'success');
+            const res = upsertStore(record);
+            toast(res === 'updated' ? `已更新同 Client ID 店铺：${name}` : `已添加店铺 API：${name}`, 'success');
           }
         } else {
-          const raw = $('batchApiInput').value.trim();
-          if (!raw) {
-            toast('请先粘贴批量 API 数据', 'warning');
+          const rows = parseBatchApiRows($('batchApiInput').value);
+          if (!rows.length) {
+            toast('未识别到有效店铺 API，请检查 3 列格式（店铺名 / Client ID / API密钥）', 'warning');
             return;
           }
-          let added = 0;
-          if (raw.startsWith('[')) {
-            try {
-              const arr = JSON.parse(raw);
-              arr.forEach((o, i) => {
-                if (!o.name || !o.baseUrl) return;
-                state.stores.push({
-                  id: o.id || ('SHOP-' + Date.now().toString(36).toUpperCase().slice(-4) + '-' + (i + 1)),
-                  name: String(o.name).trim(),
-                  baseUrl: String(o.baseUrl).trim(),
-                  warehousePath: o.warehousePath || '/v1/warehouses/online',
-                  updatePath: o.updatePath || '/v1/inventory/update',
-                  method: o.method || 'POST',
-                  authHeader: o.authHeader || 'Authorization',
-                  token: o.token || '',
-                  enabled: true,
-                  status: '已就绪'
-                });
-                added++;
-              });
-            } catch (e) {
-              toast('JSON 解析失败：请检查语法', 'error');
-              return;
-            }
-          } else {
-            const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-            lines.forEach((line, i) => {
-              const parts = line.split(/[,\t]+/).map(x => x.trim());
-              if (parts.length < 2 || !parts[1].startsWith('http')) return;
-              state.stores.push({
-                id: 'SHOP-' + Date.now().toString(36).toUpperCase().slice(-4) + '-' + (i + 1),
-                name: parts[0],
-                baseUrl: parts[1],
-                token: parts[2] || '',
-                warehousePath: parts[3] || '/v1/warehouses/online',
-                updatePath: parts[4] || '/v1/inventory/update',
-                method: 'POST',
-                authHeader: 'Authorization',
-                enabled: true,
-                status: '已就绪'
-              });
-              added++;
+          let added = 0, updated = 0;
+          rows.forEach(r => {
+            const res = upsertStore({
+              name: r.name,
+              clientId: r.clientId,
+              apiKey: r.apiKey,
+              token: r.apiKey,
+              baseUrl: r.baseUrl || 'https://api-seller.ozon.ru',
+              warehousePath: '/v1/warehouse/list',
+              updatePath: '/v2/products/stocks',
+              method: 'POST',
+              enabled: true,
+              status: '已就绪'
             });
-          }
-          if (!added) {
-            toast('未识别到有效 API 记录，请检查格式', 'warning');
-            return;
-          }
+            if (res === 'added') added++;
+            else updated++;
+          });
           $('batchApiInput').value = '';
-          toast(`批量导入成功，新增 ${added} 家店铺 API`, 'success');
+          $('batchApiPreview').innerHTML = '';
+          toast(`批量导入完成：新增 ${added} 家，更新 ${updated} 家`, 'success');
         }
         saveState();
         closeApiModal();
@@ -1448,6 +1565,61 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
       $('btnCloseApiModal').addEventListener('click', closeApiModal);
       $('btnCancelApiModal').addEventListener('click', closeApiModal);
       $('btnSaveApiModal').addEventListener('click', saveApiFromModal);
+      $('batchApiInput').addEventListener('input', renderBatchApiPreview);
+      $('btnClearBatchText').addEventListener('click', () => {
+        $('batchApiInput').value = '';
+        renderBatchApiPreview();
+      });
+      $('batchApiFileInput').addEventListener('change', (e) => {
+        handleBatchApiFile(e.target.files?.[0]);
+        e.target.value = '';
+      });
+      $('btnExportApis').addEventListener('click', () => {
+        if (!state.stores.length) { toast('暂无可导出的店铺 API', 'warning'); return; }
+        const blob = new Blob([JSON.stringify(state.stores, null, 2)], { type: 'application/json;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `ozon_lotmi_apis_backup_${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        toast(`已导出 ${state.stores.length} 家店铺 API 备份`, 'success');
+      });
+      $('inputImportApis').addEventListener('change', (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          try {
+            const arr = JSON.parse(String(ev.target.result || '[]'));
+            if (!Array.isArray(arr)) throw new Error('格式错误');
+            let count = 0;
+            arr.forEach(item => {
+              if (!item.name || !(item.clientId || item.id)) return;
+              upsertStore({
+                name: String(item.name),
+                clientId: String(item.clientId || item.id),
+                apiKey: String(item.apiKey || item.token || ''),
+                token: String(item.apiKey || item.token || ''),
+                baseUrl: item.baseUrl || 'https://api-seller.ozon.ru',
+                warehousePath: item.warehousePath || '/v1/warehouse/list',
+                updatePath: item.updatePath || '/v2/products/stocks',
+                method: 'POST',
+                enabled: item.enabled !== false,
+                status: '已就绪'
+              });
+              count++;
+            });
+            saveState();
+            renderAll();
+            toast(`已恢复 ${count} 家店铺 API 备份`, 'success');
+          } catch (err) {
+            toast('备份 JSON 解析失败', 'error');
+          }
+        };
+        reader.readAsText(f, 'utf-8');
+        e.target.value = '';
+      });
 
       document.querySelectorAll('.api-modal-tab').forEach(btn => {
         btn.addEventListener('click', () => openApiModal(btn.dataset.apitab));
