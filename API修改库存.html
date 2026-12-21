@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>API 在线改库存工作台 v2.7</title>
+  <title>API 在线改库存工作台 v2.8</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -33,7 +33,7 @@
           <div class="min-w-0">
             <div class="flex items-center gap-2 min-w-0">
               <h1 class="text-sm sm:text-base font-bold text-slate-900 truncate">API 在线改库存工作台</h1>
-              <span class="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-700 text-[10px] font-bold font-mono shrink-0">v2.7</span>
+              <span class="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-700 text-[10px] font-bold font-mono shrink-0">v2.8</span>
             </div>
             <p class="text-[11px] text-slate-500 hidden sm:block truncate">先拉取店铺全部在线仓库 · 双条件自动筛选 · 批量修改库存</p>
           </div>
@@ -514,7 +514,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
 
   <script>
     (function () {
-      const APP_VERSION = 'v2.7';
+      const APP_VERSION = 'v2.8';
       const STORAGE_KEY = 'inventory_api_workbench_prod_v1';
 
       const DEFAULT_TEMPLATE = JSON.stringify({
@@ -1385,7 +1385,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
           </div>
         `).join('');
         $('execSummaryBox').innerHTML = `
-          <div class="flex justify-between"><span class="text-slate-500">执行模式</span><span class="font-semibold text-emerald-700">6 路并发直写后台（100条/批，约提速 6 倍）</span></div>
+          <div class="flex justify-between"><span class="text-slate-500">执行模式</span><span class="font-semibold text-emerald-700">智能防限流直写后台（自动避开 429，失败自动补写）</span></div>
           <div class="flex justify-between"><span class="text-slate-500">待写入分仓任务</span><span class="font-bold text-indigo-700 tabular-nums">${entries.length} 组 / 共 ${totalItems} 次更新</span></div>
           <div class="pt-2 mt-1 border-t border-slate-200 space-y-1 max-h-48 overflow-y-auto custom-scrollbar">${whRows}</div>
         `;
@@ -1415,11 +1415,10 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         $('execProgressWrap').classList.remove('hidden');
 
         const BATCH_SIZE = 100;
-        const CONCURRENCY = 6;
+        const CONCURRENCY = 2; // Safe default for Ozon per-second rate limit
         const startTs = Date.now();
         let ok = 0, fail = 0, done = 0;
 
-        // Build per-entry stats & flat batch queue for full 6x parallel throughput
         const entryStats = entries.map(e => ({
           entry: e,
           whName: getWarehouse(e.warehouseId)?.name || e.warehouseId,
@@ -1442,9 +1441,25 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
           }
         });
 
-        let cursor = 0;
+        // Per-store pacing gate so Ozon doesn't trigger HTTP 429
+        const storeNextAt = new Map();
+        const storeGapMs = new Map();
+        async function waitStoreSlot(storeId) {
+          const gap = storeGapMs.get(storeId) || 450;
+          const now = Date.now();
+          const scheduled = Math.max(now, storeNextAt.get(storeId) || now);
+          storeNextAt.set(storeId, scheduled + gap);
+          const wait = scheduled - now;
+          if (wait > 0) await new Promise(r => setTimeout(r, wait));
+        }
+
+        function bumpStoreGap(storeId) {
+          const cur = storeGapMs.get(storeId) || 450;
+          storeGapMs.set(storeId, Math.min(1800, Math.round(cur * 1.45)));
+        }
+
         const updateProgressUI = (label) => {
-          const pct = totalItems ? Math.round((done / totalItems) * 100) : 100;
+          const pct = totalItems ? Math.min(100, Math.round((done / totalItems) * 100)) : 100;
           const elapsed = Math.max(0.1, (Date.now() - startTs) / 1000);
           const speed = Math.round(done / elapsed);
           const eta = speed > 0 ? Math.max(0, Math.round((totalItems - done) / speed)) : 0;
@@ -1453,15 +1468,18 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
           $('execProgressLabel').textContent = `${label} · ${done}/${totalItems}（${speed} 条/秒，剩余约 ${eta} 秒）`;
         };
 
-        async function postWithRetry(store, path, body, retries = 3) {
+        async function postWithSmartRetry(store, path, body, retries = 10) {
           for (let a = 0; a <= retries; a++) {
+            await waitStoreSlot(store.id);
             try {
               return await ozonPost(store, path, body);
             } catch (err) {
               const status = err.detail && err.detail.status;
-              const retryable = status === 429 || (status >= 500 && status <= 504) || !status;
+              const is429 = status === 429;
+              const retryable = is429 || (status >= 500 && status <= 504) || !status;
+              if (is429) bumpStoreGap(store.id);
               if (retryable && a < retries) {
-                await new Promise(r => setTimeout(r, 600 * (a + 1)));
+                await new Promise(r => setTimeout(r, (is429 ? 1200 : 700) * (a + 1)));
                 continue;
               }
               throw err;
@@ -1469,50 +1487,69 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
           }
         }
 
+        const failedTasks = [];
+        let cursor = 0;
+
+        async function runTask(task, isRetryPass = false) {
+          const stocksPayload = task.chunk.map(it => {
+            const row = {
+              offer_id: String(it.sku),
+              stock: Number(task.st.entry.stock),
+              warehouse_id: task.numericWhId
+            };
+            if (it.product_id) row.product_id = Number(it.product_id);
+            return row;
+          });
+          if (!task.st.sampleReq) {
+            task.st.sampleReq = { path: task.updatePath, count: stocksPayload.length, sample: stocksPayload.slice(0, 3) };
+          }
+          try {
+            const respData = await postWithSmartRetry(task.store, task.updatePath, { stocks: stocksPayload });
+            const results = Array.isArray(respData.result) ? respData.result : [];
+            if (results.length) {
+              results.forEach(r => {
+                if (r && r.updated === false) {
+                  fail++; task.st.fail++;
+                  if (task.st.errors.length < 20) task.st.errors.push({ sku: r.offer_id, errors: r.errors });
+                } else {
+                  ok++; task.st.ok++;
+                }
+              });
+            } else {
+              ok += task.chunk.length; task.st.ok += task.chunk.length;
+            }
+            done += task.chunk.length;
+          } catch (err) {
+            if (!isRetryPass) {
+              failedTasks.push(task);
+            } else {
+              fail += task.chunk.length; task.st.fail += task.chunk.length;
+              done += task.chunk.length;
+              if (task.st.errors.length < 20) task.st.errors.push({ batch: `${task.idx + 1}-${task.idx + task.chunk.length}`, error: err.message, detail: err.detail });
+            }
+          }
+          updateProgressUI(isRetryPass ? `补写失败批次 [${task.st.whName}·${task.st.entry.group}组]` : `智能限流写入 [${task.st.whName}·${task.st.entry.group}组]`);
+        }
+
         async function worker() {
           while (true) {
             const myIdx = cursor++;
             if (myIdx >= queue.length) break;
-            const task = queue[myIdx];
-            const stocksPayload = task.chunk.map(it => {
-              const row = {
-                offer_id: String(it.sku),
-                stock: Number(task.st.entry.stock),
-                warehouse_id: task.numericWhId
-              };
-              if (it.product_id) row.product_id = Number(it.product_id);
-              return row;
-            });
-            if (!task.st.sampleReq) {
-              task.st.sampleReq = { path: task.updatePath, count: stocksPayload.length, sample: stocksPayload.slice(0, 3) };
-            }
-            try {
-              const respData = await postWithRetry(task.store, task.updatePath, { stocks: stocksPayload });
-              const results = Array.isArray(respData.result) ? respData.result : [];
-              if (results.length) {
-                results.forEach(r => {
-                  if (r && r.updated === false) {
-                    fail++; task.st.fail++;
-                    if (task.st.errors.length < 20) task.st.errors.push({ sku: r.offer_id, errors: r.errors });
-                  } else {
-                    ok++; task.st.ok++;
-                  }
-                });
-              } else {
-                ok += task.chunk.length; task.st.ok += task.chunk.length;
-              }
-            } catch (err) {
-              fail += task.chunk.length; task.st.fail += task.chunk.length;
-              if (task.st.errors.length < 20) task.st.errors.push({ batch: `${task.idx + 1}-${task.idx + task.chunk.length}`, error: err.message, detail: err.detail });
-            }
-            done += task.chunk.length;
-            updateProgressUI(`并发 ${CONCURRENCY}x 同步中 [${task.st.whName}·${task.st.entry.group}组]`);
+            await runTask(queue[myIdx], false);
           }
         }
 
         await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, worker));
 
-        // Finalize per-warehouse logs & clear succeeded matrix inputs
+        // Automatic second gentle pass for any rate-limited batches
+        if (failedTasks.length > 0) {
+          updateProgressUI(`等待 2 秒后自动补写 ${failedTasks.length} 个限流批次...`);
+          await new Promise(r => setTimeout(r, 2000));
+          for (const task of failedTasks) {
+            await runTask(task, true);
+          }
+        }
+
         entryStats.forEach(st => {
           if (st.fail === 0 && state.whMatrixInputs[st.entry.warehouseId]) {
             state.whMatrixInputs[st.entry.warehouseId][st.entry.group === 'A' ? 'a' : 'b'] = '';
@@ -1521,7 +1558,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
             '分仓改库存',
             `${st.whName} ${st.entry.group}组 → ${st.entry.stock}`,
             st.fail === 0 ? 'success' : (st.ok > 0 ? 'warning' : 'error'),
-            `成功 ${st.ok} 条，失败 ${st.fail} 条（6 路并发，100 条/批${st.fail > 0 ? '，展开下方快照查看具体失败 SKU 与原因' : ''}）`,
+            `成功 ${st.ok} 条，失败 ${st.fail} 条（智能防 429 控速 + 自动补写）`,
             { request: st.sampleReq, errors: st.errors }
           );
         });
@@ -1532,7 +1569,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         setTimeout(() => {
           $('confirmExecModal').classList.add('hidden');
           $('confirmExecModal').classList.remove('flex');
-          toast(fail === 0 ? `已成功同步 ${ok} 条库存（耗时 ${totalSec} 秒）！` : `完成（${totalSec} 秒）：成功 ${ok} 条，失败 ${fail} 条`, fail === 0 ? 'success' : 'warning');
+          toast(fail === 0 ? `全部成功！已同步 ${ok} 条库存（耗时 ${totalSec} 秒）` : `完成（${totalSec} 秒）：成功 ${ok} 条，失败 ${fail} 条`, fail === 0 ? 'success' : 'warning');
         }, 300);
       }
 
