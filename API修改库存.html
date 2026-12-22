@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>API 在线改库存工作台 v2.8</title>
+  <title>API 在线改库存工作台 v2.9</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -33,7 +33,7 @@
           <div class="min-w-0">
             <div class="flex items-center gap-2 min-w-0">
               <h1 class="text-sm sm:text-base font-bold text-slate-900 truncate">API 在线改库存工作台</h1>
-              <span class="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-700 text-[10px] font-bold font-mono shrink-0">v2.8</span>
+              <span class="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-700 text-[10px] font-bold font-mono shrink-0">v2.9</span>
             </div>
             <p class="text-[11px] text-slate-500 hidden sm:block truncate">先拉取店铺全部在线仓库 · 双条件自动筛选 · 批量修改库存</p>
           </div>
@@ -144,9 +144,7 @@
               </div>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-              <select id="activeStoreSelect" class="h-8 px-2.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 min-w-[140px]">
-                <option value="ALL">全部已启用店铺</option>
-              </select>
+              <span id="selectedStoreBadge" class="h-8 px-2.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 text-xs font-semibold flex items-center tabular-nums">已选 0 / 0 店</span>
               <button type="button" id="btnPullWarehouses" class="h-8 px-3 rounded-lg bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700 transition flex items-center gap-1.5 shadow-sm">
                 <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
                 一键拉取仓库与商品
@@ -154,6 +152,18 @@
               <button type="button" id="btnSelectAllWarehouses" class="h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-600 text-xs font-medium hover:bg-slate-100 transition">
                 全选 / 反选
               </button>
+            </div>
+          </div>
+
+          <!-- Store Multi-Select Bar (单选 / 多选 / 全选) -->
+          <div id="storeSelectBar" class="px-4 sm:px-5 py-2.5 bg-white border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap items-center gap-1.5" id="storeChipsContainer">
+              <span class="text-slate-400">暂无店铺，请先在「API 管理」添加</span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" id="btnStoresSelectAll" class="px-2 py-1 rounded-md border border-slate-200 bg-slate-50 text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200 transition text-[11px] font-medium">全选</button>
+              <button type="button" id="btnStoresInvert" class="px-2 py-1 rounded-md border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition text-[11px] font-medium">反选</button>
+              <button type="button" id="btnStoresClear" class="px-2 py-1 rounded-md border border-slate-200 bg-slate-50 text-slate-600 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 transition text-[11px] font-medium">清空</button>
             </div>
           </div>
 
@@ -514,7 +524,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
 
   <script>
     (function () {
-      const APP_VERSION = 'v2.8';
+      const APP_VERSION = 'v2.9';
       const STORAGE_KEY = 'inventory_api_workbench_prod_v1';
 
       const DEFAULT_TEMPLATE = JSON.stringify({
@@ -531,6 +541,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         liveMode: true,
         activeTab: 'workbench',
         activeStoreId: 'ALL',
+        selectedStoreIds: null,
         activeWarehouseId: 'ALL',
         filterTab: 'ALL',
         search: '',
@@ -564,6 +575,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
             whRules: state.whRules,
             whMatrixInputs: state.whMatrixInputs,
             syncMeta: state.syncMeta,
+            selectedStoreIds: state.selectedStoreIds,
             stores: state.stores,
             warehouses: state.warehouses,
             logs: state.logs.slice(0, 30)
@@ -586,6 +598,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
             if (parsed.whRules && typeof parsed.whRules === 'object') state.whRules = parsed.whRules;
             if (parsed.whMatrixInputs && typeof parsed.whMatrixInputs === 'object') state.whMatrixInputs = parsed.whMatrixInputs;
             if (parsed.syncMeta && typeof parsed.syncMeta === 'object') state.syncMeta = parsed.syncMeta;
+            if (Array.isArray(parsed.selectedStoreIds)) state.selectedStoreIds = parsed.selectedStoreIds;
             state.stores = Array.isArray(parsed.stores) ? parsed.stores.map(st => ({
               ...st,
               clientId: st.clientId || st.id || '',
@@ -734,10 +747,23 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         return state.warehouses.find(w => w.id === whId);
       }
 
+      function getSelectedStoreIdSet() {
+        const enabledIds = state.stores.filter(s => s.enabled).map(s => s.id);
+        if (state.selectedStoreIds === null) {
+          return new Set(enabledIds);
+        }
+        const enabledSet = new Set(enabledIds);
+        return new Set(state.selectedStoreIds.filter(id => enabledSet.has(id)));
+      }
+
+      function getTargetStores() {
+        const selSet = getSelectedStoreIdSet();
+        return state.stores.filter(s => s.enabled && selSet.has(s.id));
+      }
+
       function getScopedWarehouses() {
-        return state.warehouses.filter(w =>
-          w.online && (state.activeStoreId === 'ALL' || w.storeId === state.activeStoreId)
-        );
+        const selSet = getSelectedStoreIdSet();
+        return state.warehouses.filter(w => w.online && selSet.has(w.storeId));
       }
 
       function getRuleForWarehouse(whId) {
@@ -752,11 +778,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
       function persistCurrentRuleInput() {}
 
       function getScopedProducts() {
-        const activeStoreIds = new Set(
-          state.activeStoreId === 'ALL'
-            ? state.stores.filter(s => s.enabled).map(s => s.id)
-            : [state.activeStoreId]
-        );
+        const activeStoreIds = getSelectedStoreIdSet();
         return state.products.filter(p => activeStoreIds.has(p.storeId));
       }
 
@@ -817,12 +839,38 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
       }
 
       function renderStoreDropdown() {
-        const sel = $('activeStoreSelect');
-        const prev = state.activeStoreId;
-        sel.innerHTML = `<option value="ALL">全部已启用店铺 (${state.stores.filter(s => s.enabled).length})</option>` +
-          state.stores.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}${s.enabled ? '' : ' (已停用)'}</option>`).join('');
-        sel.value = [...sel.options].some(o => o.value === prev) ? prev : 'ALL';
-        state.activeStoreId = sel.value;
+        const enabledStores = state.stores.filter(s => s.enabled);
+        const selSet = getSelectedStoreIdSet();
+        const badge = $('selectedStoreBadge');
+        if (badge) badge.textContent = `已选 ${selSet.size} / ${enabledStores.length} 店`;
+
+        const box = $('storeChipsContainer');
+        if (!box) return;
+        if (!enabledStores.length) {
+          box.innerHTML = `<span class="text-slate-400">暂无已启用店铺，请先在「API 管理」添加店铺</span>`;
+          return;
+        }
+        box.innerHTML = `<span class="text-[11px] font-medium text-slate-500 mr-1">店铺：</span>` +
+          enabledStores.map(s => {
+            const checked = selSet.has(s.id);
+            const cnt = state.products.filter(p => p.storeId === s.id).length;
+            return `
+              <div class="inline-flex items-center rounded-lg border transition overflow-hidden ${
+                checked
+                  ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                  : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100'
+              }">
+                <label class="inline-flex items-center gap-1.5 px-2.5 py-1 cursor-pointer select-none">
+                  <input type="checkbox" data-select-store="${escapeHtml(s.id)}" ${checked ? 'checked' : ''} class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer" />
+                  <span class="font-semibold text-[11px]">${escapeHtml(s.name)}</span>
+                  ${cnt > 0 ? `<span class="text-[10px] tabular-nums opacity-70">(${cnt})</span>` : ''}
+                </label>
+                <button type="button" data-only-store="${escapeHtml(s.id)}" title="仅选择此店铺（单选）" class="px-1.5 py-1 border-l text-[10px] font-medium transition ${
+                  checked ? 'border-indigo-200/80 text-indigo-500 hover:bg-indigo-100 hover:text-indigo-800' : 'border-slate-200 text-slate-400 hover:bg-white hover:text-indigo-600'
+                }">仅选</button>
+              </div>
+            `;
+          }).join('');
       }
 
       function renderWarehouses() {
@@ -917,6 +965,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
             <div class="rounded-xl overflow-hidden border border-slate-200 bg-white shadow-2xs">
               <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                 <div class="flex items-center gap-2">
+                  <input type="checkbox" data-store-wh-all="${escapeHtml(storeId)}" ${whs.every(w => w.selected) ? 'checked' : ''} title="全选/取消该店铺下所有仓库" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer" />
                   <span class="text-xs font-bold text-indigo-700">${escapeHtml(storeName)}</span>
                   <span class="text-[11px] text-slate-500 tabular-nums">在线 ${onlineTotal} · A ${storeA} / B ${storeB}</span>
                 </div>
@@ -1175,12 +1224,10 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
       }
 
       async function pullOnlineWarehouses() {
-        const targetStores = state.activeStoreId === 'ALL'
-          ? state.stores.filter(s => s.enabled)
-          : state.stores.filter(s => s.id === state.activeStoreId && s.enabled);
+        const targetStores = getTargetStores();
 
         if (!targetStores.length) {
-          toast('请先添加并启用至少一个店铺 API', 'warning');
+          toast('请先至少勾选 1 个店铺（可单选、多选或全选）', 'warning');
           return;
         }
 
@@ -1733,6 +1780,9 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
           return 'updated';
         }
         state.stores.push({ ...rec, id: rec.clientId });
+        if (Array.isArray(state.selectedStoreIds) && !state.selectedStoreIds.includes(rec.clientId)) {
+          state.selectedStoreIds.push(rec.clientId);
+        }
         return 'added';
       }
 
@@ -1957,16 +2007,65 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         btn.addEventListener('click', () => openApiModal(btn.dataset.apitab));
       });
 
-      $('activeStoreSelect').addEventListener('change', (e) => {
-        state.activeStoreId = e.target.value;
+      $('storeChipsContainer').addEventListener('change', (e) => {
+        const sid = e.target.dataset.selectStore;
+        if (!sid) return;
+        const set = getSelectedStoreIdSet();
+        if (e.target.checked) set.add(sid);
+        else set.delete(sid);
+        state.selectedStoreIds = Array.from(set);
+        state.page = 1;
+        saveState();
+        renderAll();
+      });
+
+      $('storeChipsContainer').addEventListener('click', (e) => {
+        const onlyId = e.target.dataset.onlyStore;
+        if (!onlyId) return;
+        state.selectedStoreIds = [onlyId];
+        state.page = 1;
+        saveState();
+        renderAll();
+      });
+
+      $('btnStoresSelectAll').addEventListener('click', () => {
+        state.selectedStoreIds = state.stores.filter(s => s.enabled).map(s => s.id);
+        state.page = 1;
+        saveState();
+        renderAll();
+      });
+
+      $('btnStoresInvert').addEventListener('click', () => {
+        const enabledIds = state.stores.filter(s => s.enabled).map(s => s.id);
+        const curSet = getSelectedStoreIdSet();
+        state.selectedStoreIds = enabledIds.filter(id => !curSet.has(id));
+        state.page = 1;
+        saveState();
+        renderAll();
+      });
+
+      $('btnStoresClear').addEventListener('click', () => {
+        state.selectedStoreIds = [];
+        state.page = 1;
+        saveState();
+        renderAll();
+      });
+
+      // Store card header checkbox: toggle all warehouses under that store
+      $('warehouseGrid').addEventListener('change', (e) => {
+        const storeAllId = e.target.dataset.storeWhAll;
+        if (!storeAllId) return;
+        const checked = e.target.checked;
+        state.warehouses.filter(w => w.storeId === storeAllId && w.online).forEach(w => {
+          w.selected = checked;
+        });
+        saveState();
         renderAll();
       });
       $('btnPullWarehouses').addEventListener('click', () => {
-        const targetStores = state.activeStoreId === 'ALL'
-          ? state.stores.filter(s => s.enabled)
-          : state.stores.filter(s => s.id === state.activeStoreId && s.enabled);
+        const targetStores = getTargetStores();
         if (!targetStores.length) {
-          toast('请先添加并启用至少一个店铺 API', 'warning');
+          toast('请先至少勾选 1 个店铺（可单选、多选或全选）', 'warning');
           return;
         }
         const cachedCount = state.products.filter(p => targetStores.some(s => s.id === p.storeId)).length;
@@ -2172,6 +2271,7 @@ SKU, 商品名称, 店铺ID, 仓库ID, 仓库名称, 重量g, 最高价格RMB, �
         state.selectedIds.clear();
         state.logs = [];
         state.activeStoreId = 'ALL';
+        state.selectedStoreIds = null;
         state.filterTab = 'ALL';
         try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
         renderAll();
